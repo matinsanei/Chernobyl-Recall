@@ -143,10 +143,18 @@ bool ServerCore::initialize() {
     std::printf("[ServerCore] Listening on UDP 0.0.0.0:%u (%uHz, %zu channels, %zu loot items, %u BVH nodes).\n",
                 config_.port, config_.tickRateHz, net::kChannelCount,
                 lootManager_.activeLootCount(), spatialWorld_.bvhNodeCount());
+
+    if (config_.enableMasterRegistration) {
+        connectToMaster();
+    }
     return true;
 }
 
 void ServerCore::shutdown() noexcept {
+    if (masterPeer_ != nullptr) {
+        enet_peer_disconnect_now(masterPeer_, 0);
+        masterPeer_ = nullptr;
+    }
     if (host_ != nullptr) {
         for (auto& slot : players_) {
             if (slot.active && slot.peer != nullptr) {
@@ -170,6 +178,10 @@ void ServerCore::tick(float dtSec) noexcept {
     stepMatchLifecycle();
     stepStaminaAndZone(dtSec);
 
+    if (config_.enableMasterRegistration) {
+        tickMasterClient(dtSec);
+    }
+
     if (matchState_ == net::MatchState::Active) {
         emission_.step(dtSec);
         emissionBroadcastAccum_ += dtSec;
@@ -186,6 +198,26 @@ void ServerCore::tick(float dtSec) noexcept {
 void ServerCore::pollNetworkEvents() noexcept {
     ENetEvent event{};
     while (enet_host_service(host_, &event, 0) > 0) {
+        if (masterPeer_ != nullptr && event.peer == masterPeer_) {
+            if (event.type == ENET_EVENT_TYPE_CONNECT) {
+                masterConnected_ = true;
+                std::printf("[ServerCore] Connected to Master Server.\n");
+                sendMasterRegistration();
+            } else if (event.type == ENET_EVENT_TYPE_RECEIVE) {
+                const std::span<const std::byte> datagram(
+                    reinterpret_cast<const std::byte*>(event.packet->data),
+                    event.packet->dataLength
+                );
+                handleMasterPacket(datagram);
+                enet_packet_destroy(event.packet);
+            } else if (event.type == ENET_EVENT_TYPE_DISCONNECT) {
+                masterConnected_ = false;
+                masterRegistered_ = false;
+                std::printf("[ServerCore] Disconnected from Master Server.\n");
+            }
+            continue;
+        }
+
         switch (event.type) {
             case ENET_EVENT_TYPE_CONNECT:
                 break;
@@ -760,6 +792,109 @@ void ServerCore::releaseSlot(PlayerSlot& slot) noexcept {
     const uint16_t id = slot.playerId;
     slot = PlayerSlot{};
     slot.playerId = id;
+}
+
+// ---------------------------------------------------------------------------
+// Master Server Coordination
+// ---------------------------------------------------------------------------
+
+void ServerCore::connectToMaster() noexcept {
+    if (host_ == nullptr) return;
+
+    char ip[64]{"127.0.0.1"};
+    uint16_t port = master::kDefaultMasterPort;
+
+    const char* colon = std::strchr(config_.masterHost.data(), ':');
+    if (colon != nullptr) {
+        const std::size_t ipLen = static_cast<std::size_t>(colon - config_.masterHost.data());
+        if (ipLen < sizeof(ip)) {
+            std::memcpy(ip, config_.masterHost.data(), ipLen);
+            ip[ipLen] = '\0';
+        }
+        port = static_cast<uint16_t>(std::atoi(colon + 1));
+    } else if (config_.masterHost[0] != '\0') {
+        std::snprintf(ip, sizeof(ip), "%s", config_.masterHost.data());
+    }
+
+    ENetAddress masterAddr{};
+    enet_address_set_host(&masterAddr, ip);
+    masterAddr.port = port;
+
+    masterPeer_ = enet_host_connect(host_, &masterAddr, 2, 0);
+    if (masterPeer_ == nullptr) {
+        std::fprintf(stderr, "[ServerCore] Failed to initiate connection to Master Server at %s:%u\n", ip, port);
+    } else {
+        std::printf("[ServerCore] Initiated connection to Master Server at %s:%u...\n", ip, port);
+    }
+}
+
+void ServerCore::sendMasterRegistration() noexcept {
+    if (masterPeer_ == nullptr || !masterConnected_) return;
+
+    master::ServerRegisterReqPacket req{};
+    req.gamePort       = config_.port;
+    req.zone           = master::MapCropZone::Pripyat;
+    req.maxPlayers     = net::kMaxLobbyPlayers;
+    req.currentPlayers = activePlayers_;
+    req.matchState     = matchState_;
+    req.avgTickMs      = 1000.0f / static_cast<float>(config_.tickRateHz);
+    std::snprintf(req.serverName.data(), req.serverName.size(), "Chornobyl_%u", config_.port);
+
+    const std::size_t bytes = master::serializeMasterPacket(
+        txBuffer_, master::MasterPacketType::ServerRegisterRequest, ++txSequence_, currentUtcMs(), req
+    );
+    if (bytes > 0) {
+        ENetPacket* pkt = enet_packet_create(txBuffer_.data(), bytes, static_cast<enet_uint32>(ENET_PACKET_FLAG_RELIABLE));
+        if (pkt != nullptr) {
+            enet_peer_send(masterPeer_, 0, pkt);
+        }
+    }
+}
+
+void ServerCore::sendMasterHeartbeat() noexcept {
+    if (masterPeer_ == nullptr || !masterConnected_ || !masterRegistered_) return;
+
+    master::ServerHeartbeatReqPacket req{};
+    req.serverId       = assignedMasterServerId_;
+    req.currentPlayers = activePlayers_;
+    req.matchState     = matchState_;
+    req.avgTickMs      = 1000.0f / static_cast<float>(config_.tickRateHz);
+    req.timestampUtcMs = currentUtcMs();
+
+    const std::size_t bytes = master::serializeMasterPacket(
+        txBuffer_, master::MasterPacketType::ServerHeartbeatRequest, ++txSequence_, currentUtcMs(), req
+    );
+    if (bytes > 0) {
+        ENetPacket* pkt = enet_packet_create(txBuffer_.data(), bytes, 0);
+        if (pkt != nullptr) {
+            enet_peer_send(masterPeer_, 0, pkt);
+        }
+    }
+}
+
+void ServerCore::handleMasterPacket(std::span<const std::byte> datagram) noexcept {
+    const auto hdr = master::parseMasterHeader(datagram);
+    if (!hdr.has_value()) return;
+
+    if (hdr->type == master::MasterPacketType::ServerRegisterResponse) {
+        const auto resp = master::parseMasterPayload<master::ServerRegisterRespPacket>(datagram, *hdr);
+        if (resp.has_value() && resp->success == 1) {
+            assignedMasterServerId_ = resp->assignedServerId;
+            masterRegistered_ = true;
+            std::printf("[ServerCore] Successfully registered with Master Server as #%u (Heartbeat: %us)\n",
+                        assignedMasterServerId_, resp->heartbeatIntervalSec);
+        }
+    }
+}
+
+void ServerCore::tickMasterClient(float dtSec) noexcept {
+    if (!masterConnected_) return;
+
+    masterHeartbeatTimer_ += dtSec;
+    if (masterHeartbeatTimer_ >= 2.0f) {
+        masterHeartbeatTimer_ = 0.0f;
+        sendMasterHeartbeat();
+    }
 }
 
 } // namespace chornobyl::server

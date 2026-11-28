@@ -26,6 +26,10 @@ void parseArgs(int argc, char** argv, chornobyl::server::ServerConfig& cfg) {
             if (hz == 30 || hz == 60) {
                 cfg.tickRateHz = static_cast<uint32_t>(hz);
             }
+        } else if (std::strcmp(argv[i], "--master-host") == 0 && i + 1 < argc) {
+            const char* hostStr = argv[++i];
+            std::snprintf(cfg.masterHost.data(), cfg.masterHost.size(), "%s", hostStr);
+            cfg.enableMasterRegistration = true;
         }
     }
 }

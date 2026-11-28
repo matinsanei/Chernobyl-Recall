@@ -1,6 +1,7 @@
 #pragma once
 
 #include "LootManager.hpp"
+#include "MasterServerPackets.hpp"
 #include "NetworkPackets.hpp"
 #include "SpatialWorld.hpp"
 
@@ -26,6 +27,8 @@ struct ServerConfig {
     float    maxSpeedCmPerSec     = 1800.0f;
     uint16_t minPlayersToStart    = 2;
     bool     allowDevLoopback     = true;
+    std::array<char, 64> masterHost{};
+    bool     enableMasterRegistration = false;
 };
 
 /// Pre-allocated per-player simulation state (zero heap allocations).
@@ -136,6 +139,13 @@ private:
     void releaseSlot(PlayerSlot& slot) noexcept;
     void applyRadiationDamage(PlayerSlot& player, float damage) noexcept;
 
+    // Master server coordination
+    void connectToMaster() noexcept;
+    void sendMasterRegistration() noexcept;
+    void sendMasterHeartbeat() noexcept;
+    void handleMasterPacket(std::span<const std::byte> datagram) noexcept;
+    void tickMasterClient(float dtSec) noexcept;
+
     ServerConfig                                  config_{};
     ENetHost*                                     host_     = nullptr;
     bool                                          enetInit_ = false;
@@ -151,6 +161,13 @@ private:
     uint32_t            tickCounter_            = 0;
     uint32_t            txSequence_             = 0;
     float               emissionBroadcastAccum_ = 0.0f;
+
+    // Master server state
+    ENetPeer* masterPeer_             = nullptr;
+    uint32_t  assignedMasterServerId_ = 0;
+    float     masterHeartbeatTimer_   = 0.0f;
+    bool      masterConnected_        = false;
+    bool      masterRegistered_       = false;
 };
 
 } // namespace chornobyl::server
