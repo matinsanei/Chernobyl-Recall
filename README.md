@@ -1,0 +1,99 @@
+# Chornobyl: Recall
+
+**Chornobyl: Recall** is an open-source, hardcore, snowy Battle Royale modification built on top of **S.T.A.L.K.E.R. 2: Heart of Chornobyl** (Unreal Engine 5.5.4).
+
+> **Status:** Foundational Architecture & Networking Scaffold (`v0.1.0`)
+
+---
+
+## Vision & Core Pillars
+
+- **100-Player Hardcore Zone BR:** Fast-paced, high-stakes firefights across cropped iconic regions of the Zone (Pripyat, Duga, Red Forest) enveloped in a custom snowy winter overhaul.
+- **Tactical Movement (Slide & Slide Cancel):** Responsive, skill-expressive locomotion hooking `UCharacterMovementComponent` with stamina-linked tactical slides, procedural camera tilt, and instant slide-cancels.
+- **Dynamic Emission Circles:** Server-authoritative shrinking Emission walls that escalate radiation DPS and trigger atmospheric surges.
+- **Anti-Camping Countermeasures:** Server-side stationary tracking spawns localized radiation pockets, anomaly surges, or PDA radio pings to keep matches moving.
+- **Competitive Performance:** Strips heavy single-player `A-Life` AI, story triggers, and redundant Lumen passes to target high, stable framerates on mid-range GPUs (e.g., RTX 4060).
+
+---
+
+## High-Level Architecture
+
+```
++-----------------------------------+        UDP (30-60Hz)        +-----------------------------------+
+|      S.T.A.L.K.E.R. 2 Client      | <=========================> |     Authoritative C++20 Server    |
+|  (Stalker2-Win64-Shipping.exe)    |   Zero-Copy Binary Packets  |     (Dedicated-Server / ENet)     |
+|                                   |   (/Shared/NetworkPackets)  |                                   |
+|  +-----------------------------+  |                             |  - 100-Player Lobby & Tick Loop   |
+|  |   UE4SS C++ Client-Mod DLL  |  |                             |  - Lag-Compensated Hit Validation |
+|  |  - A-Life & Trigger Strip   |  |                             |  - Emission Zone & Map Cropping   |
+|  |  - Tactical Slide / Cancel  |  |                             |  - Anti-Camping Radiation Pockets |
+|  |  - Remote Player Sync       |  |                             +-----------------------------------+
+|  +-----------------------------+  |                                               ^
+|  +-----------------------------+  |                                               |
+|  |  Launcher & Ring-0 AC       |  |---- Dynamic Session Hash + Timestamp Proof ---+
+|  +-----------------------------+  |
++-----------------------------------+
+```
+
+---
+
+## Repository Structure
+
+| Directory | Purpose |
+| :--- | :--- |
+| `/Client-Mod` | C++20 UE4SS mod DLL injected into `Stalker2-Win64-Shipping.exe` |
+| `/Dedicated-Server` | Headless C++20 authoritative UDP game server (30–60Hz tickrate) |
+| `/Launcher-AntiCheat` | Custom launcher + kernel-level anti-cheat with dynamic session hash verification |
+| `/Shared` | Header-only zero-allocation binary UDP packets, opcodes, and math/quantization helpers |
+| `/Docs` | Architecture diagrams, Dumper-7 SDK dumping workflow, and MVP roadmap |
+
+---
+
+## Contributor Environment Setup
+
+### 1. Prerequisites
+- **Game:** S.T.A.L.K.E.R. 2: Heart of Chornobyl (UE `5.5.4`, `Stalker2-Win64-Shipping.exe`)
+- **Toolchain:**
+  - Windows (Client-Mod + Server): Visual Studio 2022 (MSVC v143, C++20) & CMake `3.24+`
+  - Linux (Dedicated-Server only): GCC `13+` or Clang `17+` & CMake `3.24+`
+- **Reverse Engineering Tools:**
+  - [UE4SS](https://github.com/UE4SS-RE/RE-UE4SS) (Experimental / UE 5.5 compatible build)
+  - [Dumper-7](https://github.com/Encryqed/Dumper-7) (for generating `CppSDK` offsets/headers)
+
+### 2. Dumping the UE 5.5.4 SDK with Dumper-7
+1. Launch `Stalker2-Win64-Shipping.exe` to the main menu.
+2. Inject **Dumper-7** DLL using your preferred injector.
+3. Wait for `CppSDK` generation to finish (output defaults to `C:\Dumper-7\`).
+4. Copy the generated `CppSDK` folder into:
+   ```text
+   Client-Mod/external/CppSDK/
+   ```
+5. Place the UE4SS C++ Modding SDK headers into:
+   ```text
+   Client-Mod/external/UE4SS/
+   ```
+
+### 3. Building with CMake
+
+**Dedicated Server (Linux or Windows):**
+```bash
+cmake -B build -DCHORNOBYL_BUILD_SERVER=ON -DCHORNOBYL_BUILD_CLIENT_MOD=OFF
+cmake --build build --config Release
+./build/bin/server/ChornobylServer
+```
+
+**Client Mod + Dedicated Server (Windows x64):**
+```powershell
+cmake -B build -G "Visual Studio 17 2022" -A x64 -DCHORNOBYL_FETCH_ENET=ON
+cmake --build build --config Release
+```
+Copy `build/bin/client/Release/ChornobylRecall.dll` into your UE4SS mods folder:
+`Stalker2/Binaries/Win64/Mods/ChornobylRecall/dlls/main.dll` and register it in `mods.txt`.
+
+### 4. Performance `Engine.ini` Overrides
+For competitive 100-player framerates on mid-range GPUs (e.g., RTX 4060), deploy the provided `Client-Mod/config/Engine.ini` overrides to disable heavy single-player Lumen GI/Reflections and tune shadow cascades while preserving winter atmospheric fog.
+
+---
+
+## Contributing
+Pull requests are welcome! Please ensure all C++20 code compiles cleanly with `/W4 /WX` (MSVC) or `-Wall -Wextra -Wpedantic -Werror` (GCC/Clang) and avoids heap allocations in hot networking loops.

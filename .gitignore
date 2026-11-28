@@ -1,0 +1,30 @@
+# Build output
+build/
+bin/
+lib/
+*.o
+*.obj
+*.so
+*.dll
+*.dylib
+*.a
+*.lib
+*.sys
+*.exe
+compile_commands.json
+.cache/
+
+# Geometry dumps
+*.chcol
+
+# External dependencies and SDK dumps
+Client-Mod/external/
+
+# IDE & OS
+.vscode/
+.idea/
+*.swp
+*.swo
+*~
+.DS_Store
+Thumbs.db
