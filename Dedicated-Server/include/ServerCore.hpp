@@ -1,0 +1,156 @@
+#pragma once
+
+#include "LootManager.hpp"
+#include "NetworkPackets.hpp"
+#include "SpatialWorld.hpp"
+
+#include <array>
+#include <cstddef>
+#include <cstdint>
+
+struct _ENetHost;
+struct _ENetPeer;
+using ENetHost = _ENetHost;
+using ENetPeer = _ENetPeer;
+
+namespace chornobyl::server {
+
+/// Server configuration parameters initialized once at startup.
+struct ServerConfig {
+    uint16_t port                 = 7777;
+    uint32_t tickRateHz           = 60;
+    uint32_t handshakeWindowMs    = 30000;
+    float    antiCampRadiusCm     = 500.0f;
+    float    antiCampThresholdSec = 45.0f;
+    float    antiCampDamagePerSec = 6.0f;
+    float    maxSpeedCmPerSec     = 1800.0f;
+    uint16_t minPlayersToStart    = 2;
+    bool     allowDevLoopback     = true;
+};
+
+/// Pre-allocated per-player simulation state (zero heap allocations).
+struct PlayerSlot {
+    ENetPeer* peer          = nullptr;
+    uint16_t  playerId      = net::kInvalidPlayerId;
+    bool      active        = false;
+    bool      authenticated = false;
+    bool      alive         = true;
+
+    std::array<char, 24> callsign{};
+    uint32_t lastInputSeq   = 0;
+    uint32_t lastClientTick = 0;
+
+    net::Vec3f   position{};
+    net::Vec3i16 velocity{};
+    uint16_t     yawQuantized     = 0;
+    uint16_t     pitchQuantized   = 0;
+    uint16_t     stanceFlags      = net::FLAG_NONE;
+    uint8_t      currentStamina   = 100;
+    float        staminaFloat     = 100.0f;
+    uint8_t      health           = 100;
+    uint8_t      radiation        = 0;
+    uint8_t      slidePhase       = 0;
+    uint16_t     equippedWeaponId = 0;
+    net::PlayerLoadout loadout{};
+
+    // Anti-camping tracker
+    net::Vec3f campAnchorPos{};
+    float      stationarySeconds    = 0.0f;
+    float      radiationDamageAccum = 0.0f;
+    bool       campingFlagged       = false;
+
+    // Speed-hack sanity check
+    uint64_t lastTransformTimeMs = 0;
+    uint32_t speedViolations     = 0;
+};
+
+/// Authoritative Emission safe-zone state machine.
+struct EmissionZoneManager {
+    uint8_t            phase            = 0;
+    net::EmissionState state            = net::EmissionState::Waiting;
+    net::Vec2f         currentCenter{0.0f, 0.0f};
+    float              currentRadius    = 200000.0f;
+    net::Vec2f         targetCenter{0.0f, 0.0f};
+    float              targetRadius     = 100000.0f;
+    float              phaseTimerSec    = 30.0f;
+    float              phaseDurationSec = 30.0f;
+    float              damagePerSec     = 5.0f;
+
+    void reset() noexcept;
+    void step(float dtSec) noexcept;
+};
+
+/// Authoritative headless ENet server core.
+class ServerCore {
+public:
+    explicit ServerCore(const ServerConfig& config) noexcept;
+    ~ServerCore();
+
+    ServerCore(const ServerCore&)            = delete;
+    ServerCore& operator=(const ServerCore&) = delete;
+
+    [[nodiscard]] bool initialize();
+    void shutdown() noexcept;
+
+    /// Executes one fixed-timestep tick (zero dynamic heap allocations).
+    void tick(float dtSec) noexcept;
+
+    [[nodiscard]] uint16_t        activePlayerCount() const noexcept { return activePlayers_; }
+    [[nodiscard]] uint16_t        alivePlayerCount() const noexcept { return alivePlayers_; }
+    [[nodiscard]] net::MatchState matchState() const noexcept { return matchState_; }
+    [[nodiscard]] uint32_t        tickCounter() const noexcept { return tickCounter_; }
+    [[nodiscard]] const EmissionZoneManager& emissionZone() const noexcept { return emission_; }
+    [[nodiscard]] const LootManager& lootManager() const noexcept { return lootManager_; }
+    [[nodiscard]] const SpatialWorld& spatialWorld() const noexcept { return spatialWorld_; }
+
+    [[nodiscard]] static uint64_t currentUtcMs() noexcept;
+
+private:
+    void pollNetworkEvents() noexcept;
+    void handleDisconnect(ENetPeer* peer) noexcept;
+    void handleDatagram(ENetPeer* peer, std::span<const std::byte> datagram) noexcept;
+
+    void handleHandshake(ENetPeer* peer, const net::PacketHeader& header, std::span<const std::byte> datagram) noexcept;
+    void handleHeartbeat(ENetPeer* peer, const net::PacketHeader& header, std::span<const std::byte> datagram) noexcept;
+    void handlePlayerInput(PlayerSlot& player, std::span<const std::byte> datagram, const net::PacketHeader& header) noexcept;
+    void handleWeaponFire(PlayerSlot& player, std::span<const std::byte> datagram, const net::PacketHeader& header) noexcept;
+    void handleLootInteract(PlayerSlot& player, std::span<const std::byte> datagram, const net::PacketHeader& header) noexcept;
+
+    void sendInitialLootToPeer(ENetPeer* peer) noexcept;
+    void sendLoadoutSync(const PlayerSlot& player) noexcept;
+
+    void stepMatchLifecycle() noexcept;
+    void stepStaminaAndZone(float dtSec) noexcept;
+    void broadcastPlayerStates() noexcept;
+    void broadcastEmissionZone() noexcept;
+    void broadcastMatchState() noexcept;
+
+    template <net::WirePacket PayloadT>
+    void sendPacket(ENetPeer* peer, net::PacketType type, net::NetworkChannel channel, const PayloadT& payload) noexcept;
+
+    template <net::WirePacket PayloadT>
+    void broadcastPacket(net::PacketType type, net::NetworkChannel channel, const PayloadT& payload) noexcept;
+
+    [[nodiscard]] PlayerSlot* findPlayerByPeer(const ENetPeer* peer) noexcept;
+    [[nodiscard]] PlayerSlot* allocateSlot(ENetPeer* peer) noexcept;
+    void releaseSlot(PlayerSlot& slot) noexcept;
+    void applyRadiationDamage(PlayerSlot& player, float damage) noexcept;
+
+    ServerConfig                                  config_{};
+    ENetHost*                                     host_     = nullptr;
+    bool                                          enetInit_ = false;
+    std::array<PlayerSlot, net::kMaxLobbyPlayers> players_{};
+    std::array<std::byte, net::kMaxPacketBytes>   txBuffer_{};
+
+    LootManager         lootManager_{};
+    SpatialWorld        spatialWorld_{};
+    EmissionZoneManager emission_{};
+    net::MatchState     matchState_             = net::MatchState::Lobby;
+    uint16_t            activePlayers_          = 0;
+    uint16_t            alivePlayers_           = 0;
+    uint32_t            tickCounter_            = 0;
+    uint32_t            txSequence_             = 0;
+    float               emissionBroadcastAccum_ = 0.0f;
+};
+
+} // namespace chornobyl::server
