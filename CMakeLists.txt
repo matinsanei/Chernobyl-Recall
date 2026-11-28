@@ -16,6 +16,7 @@ set(CMAKE_EXPORT_COMPILE_COMMANDS ON)
 
 # Build options
 option(CHORNOBYL_BUILD_SERVER "Build the headless Dedicated Server" ON)
+option(CHORNOBYL_BUILD_MASTER_SERVER "Build the Multi-Lobby Master Server & Matchmaker" ON)
 if(WIN32)
     option(CHORNOBYL_BUILD_CLIENT_MOD "Build the UE4SS Client-Mod DLL (Windows x64)" ON)
     option(CHORNOBYL_BUILD_LAUNCHER "Build the Launcher & Anti-Cheat" ON)
@@ -65,6 +66,13 @@ endif()
 # ------------------------------------------------------------------------------
 if(CHORNOBYL_BUILD_SERVER)
     add_subdirectory(Dedicated-Server)
+endif()
+
+# ------------------------------------------------------------------------------
+# /Master-Server — Multi-Lobby Master Server & Matchmaker
+# ------------------------------------------------------------------------------
+if(CHORNOBYL_BUILD_MASTER_SERVER)
+    add_subdirectory(Master-Server)
 endif()
 
 # ------------------------------------------------------------------------------
