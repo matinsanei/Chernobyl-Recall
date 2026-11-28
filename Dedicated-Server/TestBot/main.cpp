@@ -1,3 +1,4 @@
+#include "MasterServerPackets.hpp"
 #include "NetworkPackets.hpp"
 #include "SpatialWorld.hpp"
 #include "WorldCollision.hpp"
@@ -20,6 +21,7 @@ namespace {
 namespace net       = chornobyl::net;
 namespace server    = chornobyl::server;
 namespace collision = chornobyl::collision;
+namespace master    = chornobyl::master;
 
 // Pull in all names from net and server for packet types / constants
 using namespace chornobyl::net;
@@ -136,10 +138,129 @@ void sendHandshake(BotClient& bot, std::array<std::byte, kMaxPacketBytes>& txBuf
     return true;
 }
 
+[[nodiscard]] bool queryMasterServer(
+    const char* masterHost,
+    char* outServerIp,
+    std::size_t outIpSize,
+    uint16_t& outServerPort) noexcept
+{
+    char ip[64]{"127.0.0.1"};
+    uint16_t port = master::kDefaultMasterPort;
+
+    const char* colon = std::strchr(masterHost, ':');
+    if (colon != nullptr) {
+        const std::size_t ipLen = static_cast<std::size_t>(colon - masterHost);
+        if (ipLen < sizeof(ip)) {
+            std::memcpy(ip, masterHost, ipLen);
+            ip[ipLen] = '\0';
+        }
+        port = static_cast<uint16_t>(std::atoi(colon + 1));
+    } else if (masterHost[0] != '\0') {
+        std::snprintf(ip, sizeof(ip), "%s", masterHost);
+    }
+
+    ENetAddress masterAddr{};
+    enet_address_set_host(&masterAddr, ip);
+    masterAddr.port = port;
+
+    ENetHost* clientHost = enet_host_create(nullptr, 1, 2, 0, 0);
+    if (clientHost == nullptr) {
+        std::fprintf(stderr, "[TestBot] Failed to create ENet host for matchmaker query.\n");
+        return false;
+    }
+
+    ENetPeer* peer = enet_host_connect(clientHost, &masterAddr, 2, 0);
+    if (peer == nullptr) {
+        std::fprintf(stderr, "[TestBot] Failed to connect to Master Server at %s:%u\n", ip, port);
+        enet_host_destroy(clientHost);
+        return false;
+    }
+
+    std::printf("[TestBot] Querying Master Server at %s:%u for active lobby...\n", ip, port);
+
+    ENetEvent ev{};
+    bool connected = false;
+    const auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds(3);
+    while (std::chrono::steady_clock::now() < deadline) {
+        if (enet_host_service(clientHost, &ev, 50) > 0) {
+            if (ev.type == ENET_EVENT_TYPE_CONNECT) {
+                connected = true;
+                break;
+            }
+        }
+    }
+
+    if (!connected) {
+        std::fprintf(stderr, "[TestBot] Master Server connection timed out.\n");
+        enet_peer_reset(peer);
+        enet_host_destroy(clientHost);
+        return false;
+    }
+
+    const uint64_t nowMs = currentUtcMs();
+    const uint64_t nonce = 0x999911ULL;
+    master::ClientMatchmakeReqPacket req{};
+    req.clientBuildId      = 1;
+    req.timestampUtcMs     = nowMs;
+    req.sessionNonce       = nonce;
+    req.dynamicSessionHash = computeDynamicSessionHash(nowMs, nonce, req.clientBuildId);
+    req.preferredZone      = master::MapCropZone::Pripyat;
+    std::snprintf(req.playerCallsign.data(), req.playerCallsign.size(), "TestBot_Query");
+
+    std::array<std::byte, kMaxPacketBytes> txBuf{};
+    const std::size_t bytes = master::serializeMasterPacket(
+        txBuf, master::MasterPacketType::ClientMatchmakeRequest, 1, nowMs, req
+    );
+    if (bytes > 0) {
+        ENetPacket* pkt = enet_packet_create(txBuf.data(), bytes, ENET_PACKET_FLAG_RELIABLE);
+        if (pkt != nullptr) {
+            enet_peer_send(peer, 1, pkt);
+        }
+    }
+
+    bool received = false;
+    const auto respDeadline = std::chrono::steady_clock::now() + std::chrono::seconds(3);
+    while (std::chrono::steady_clock::now() < respDeadline) {
+        if (enet_host_service(clientHost, &ev, 50) > 0) {
+            if (ev.type == ENET_EVENT_TYPE_RECEIVE) {
+                const std::span<const std::byte> datagram(
+                    reinterpret_cast<const std::byte*>(ev.packet->data),
+                    ev.packet->dataLength
+                );
+                const auto hdr = master::parseMasterHeader(datagram);
+                if (hdr.has_value() && hdr->type == master::MasterPacketType::ClientMatchmakeResponse) {
+                    const auto resp = master::parseMasterPayload<master::ClientMatchmakeRespPacket>(datagram, *hdr);
+                    if (resp.has_value()) {
+                        if (resp->status == master::MatchmakeStatus::Success) {
+                            std::snprintf(outServerIp, outIpSize, "%s", resp->serverIp.data());
+                            outServerPort = resp->serverPort;
+                            std::printf("[TestBot] Matchmaker routed to GameServer %s:%u (Ticket #%llu, Lobby: %u)\n",
+                                        outServerIp, outServerPort,
+                                        static_cast<unsigned long long>(resp->matchTicket),
+                                        resp->currentLobbyPlayers);
+                            received = true;
+                        } else {
+                            std::fprintf(stderr, "[TestBot] Matchmaker returned status: %u\n", static_cast<unsigned>(resp->status));
+                        }
+                    }
+                }
+                enet_packet_destroy(ev.packet);
+                if (received) break;
+            }
+        }
+    }
+
+    enet_peer_disconnect_now(peer, 0);
+    enet_host_destroy(clientHost);
+    return received;
+}
+
 } // namespace
 
 int main(int argc, char** argv) {
     const char* hostIp  = "127.0.0.1";
+    char        discoveredIp[64]{};
+    const char* masterHost = nullptr;
     uint16_t    port    = 7777;
     std::size_t numBots = 50;
     int         runSec  = 10;
@@ -151,6 +272,7 @@ int main(int argc, char** argv) {
         else if (std::strcmp(argv[i], "--bots") == 0 && i + 1 < argc)   numBots = static_cast<std::size_t>(std::atoi(argv[++i]));
         else if (std::strcmp(argv[i], "--duration") == 0 && i + 1 < argc) runSec = std::atoi(argv[++i]);
         else if (std::strcmp(argv[i], "--wall-test") == 0)              wallTestOnly = true;
+        else if (std::strcmp(argv[i], "--master-host") == 0 && i + 1 < argc) masterHost = argv[++i];
     }
 
     // Always run offline wall-occlusion unit tests first
@@ -166,6 +288,17 @@ int main(int argc, char** argv) {
     if (enet_initialize() != 0) {
         std::fprintf(stderr, "[TestBot] Failed to initialize ENet.\n");
         return 1;
+    }
+
+    if (masterHost != nullptr) {
+        uint16_t discoveredPort = 0;
+        if (!queryMasterServer(masterHost, discoveredIp, sizeof(discoveredIp), discoveredPort)) {
+            std::fprintf(stderr, "[TestBot] Matchmaker discovery failed.\n");
+            enet_deinitialize();
+            return 1;
+        }
+        hostIp = discoveredIp;
+        port = discoveredPort;
     }
 
     ENetAddress serverAddr{};
