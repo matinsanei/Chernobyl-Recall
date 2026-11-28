@@ -25,6 +25,7 @@
 #include <cstddef>
 #include <cstdio>
 #include <cstring>
+#include <vector>
 
 namespace chornobyl::client {
 
@@ -32,6 +33,11 @@ using namespace collision;
 
 class CollisionDumper {
 public:
+    CollisionDumper() {
+        vertices_.reserve(100000);
+        triangles_.reserve(100000);
+    }
+
     /// Entry point; call from ModMain console command handler.
     static void dumpCollision(float radiusCm) noexcept {
         CollisionDumper dumper;
@@ -40,25 +46,18 @@ public:
     }
 
 private:
-    // Fixed-size output buffers (zero heap allocations)
-    std::array<Vec3f,       8192>  vertices_{};
-    std::array<ColTriangle, 4096>  triangles_{};
-    uint32_t vtxCount_ = 0;
-    uint32_t triCount_ = 0;
+    // Dynamic buffers for offline dumping (developer tool, outside hot tick loop)
+    std::vector<Vec3f>       vertices_{};
+    std::vector<ColTriangle> triangles_{};
     MapCropBounds cropBounds_{};
 
-    uint32_t addVertex(Vec3f v) noexcept {
-        if (vtxCount_ >= vertices_.size()) {
-            return vtxCount_ > 0 ? vtxCount_ - 1 : 0;
-        }
-        vertices_[vtxCount_] = v;
-        return vtxCount_++;
+    uint32_t addVertex(Vec3f v) {
+        const uint32_t idx = static_cast<uint32_t>(vertices_.size());
+        vertices_.push_back(v);
+        return idx;
     }
 
-    void addAABB(Vec3f mn, Vec3f mx, uint8_t flags) noexcept {
-        if (triCount_ + 12 > triangles_.size() || vtxCount_ + 8 > vertices_.size()) {
-            return;
-        }
+    void addAABB(Vec3f mn, Vec3f mx, uint8_t flags) {
         // 8 corner vertices
         const uint32_t i000 = addVertex({mn.x, mn.y, mn.z});
         const uint32_t i100 = addVertex({mx.x, mn.y, mn.z});
@@ -69,10 +68,8 @@ private:
         const uint32_t i111 = addVertex({mx.x, mx.y, mx.z});
         const uint32_t i011 = addVertex({mn.x, mx.y, mx.z});
 
-        auto tri = [&](uint32_t a, uint32_t b, uint32_t c) noexcept {
-            if (triCount_ < triangles_.size()) {
-                triangles_[triCount_++] = {a, b, c, flags, {}};
-            }
+        auto tri = [&](uint32_t a, uint32_t b, uint32_t c) {
+            triangles_.push_back(ColTriangle{a, b, c, flags, {}});
         };
         // Bottom, Top, Front, Back, Left, Right
         tri(i000,i100,i110); tri(i000,i110,i010);
@@ -127,18 +124,22 @@ private:
                 return RC::LoopAction::Continue;
             }
 
-            struct UeBox { UeVector min, max; };
-            // TODO: [VERIFY_DUMPER7_PROPERTY_NAME] Confirm Bounds.BoxExtent / LocalBounds property path on UPrimitiveComponent
-            if (auto* bounds = obj->GetValuePtrByPropertyName<UeBox>(STR("LocalBounds"))) {
+            // TODO: [VERIFY_DUMPER7_PROPERTY_NAME] Confirm Bounds property path on UPrimitiveComponent (FBoxSphereBounds: Origin, BoxExtent, SphereRadius)
+            struct FBoxSphereBounds {
+                UeVector origin;
+                UeVector boxExtent;
+                double sphereRadius;
+            };
+            if (auto* bounds = obj->GetValuePtrByPropertyName<FBoxSphereBounds>(STR("Bounds"))) {
                 const Vec3f mn{
-                    static_cast<float>(bounds->min.x),
-                    static_cast<float>(bounds->min.y),
-                    static_cast<float>(bounds->min.z),
+                    static_cast<float>(bounds->origin.x - bounds->boxExtent.x),
+                    static_cast<float>(bounds->origin.y - bounds->boxExtent.y),
+                    static_cast<float>(bounds->origin.z - bounds->boxExtent.z),
                 };
                 const Vec3f mx{
-                    static_cast<float>(bounds->max.x),
-                    static_cast<float>(bounds->max.y),
-                    static_cast<float>(bounds->max.z),
+                    static_cast<float>(bounds->origin.x + bounds->boxExtent.x),
+                    static_cast<float>(bounds->origin.y + bounds->boxExtent.y),
+                    static_cast<float>(bounds->origin.z + bounds->boxExtent.z),
                 };
 
                 // Filter to player radius
@@ -157,7 +158,7 @@ private:
     }
 
     void writeChColFile() noexcept {
-        if (triCount_ == 0) {
+        if (triangles_.empty()) {
             std::printf("[CollisionDumper] No geometry collected.\n");
             return;
         }
@@ -165,19 +166,20 @@ private:
 #ifdef _WIN32
         wchar_t appDataPath[MAX_PATH]{};
         SHGetFolderPathW(nullptr, CSIDL_LOCAL_APPDATA, nullptr, 0, appDataPath);
+        wchar_t dirPath[MAX_PATH]{};
+        std::swprintf(dirPath, MAX_PATH, L"%s\\ChornobylRecall", appDataPath);
+        CreateDirectoryW(dirPath, nullptr); // create parent directory first
+
         wchar_t outPath[MAX_PATH]{};
         std::swprintf(outPath, MAX_PATH, L"%s\\ChornobylRecall\\arena.chcol", appDataPath);
-        CreateDirectoryW(outPath, nullptr); // best-effort
 
         ChColFileHeader header{};
-        header.vertexCount   = vtxCount_;
-        header.triangleCount = triCount_;
+        header.vertexCount   = static_cast<uint32_t>(vertices_.size());
+        header.triangleCount = static_cast<uint32_t>(triangles_.size());
         header.bvhNodeCount  = 0; // Server rebuilds BVH at load time
         header.bvhRootIndex  = 0;
         header.cropBounds    = cropBounds_;
 
-        // Stack buffer for small files; larger files would need mmap on target system.
-        // We rely on Windows writing to disk rather than a heap buffer.
         HANDLE hFile = CreateFileW(outPath, GENERIC_WRITE, 0, nullptr, CREATE_ALWAYS, FILE_ATTRIBUTE_NORMAL, nullptr);
         if (hFile == INVALID_HANDLE_VALUE) {
             std::printf("[CollisionDumper] Failed to open output file.\n");
@@ -186,12 +188,12 @@ private:
 
         DWORD written = 0;
         WriteFile(hFile, &header, sizeof(header), &written, nullptr);
-        WriteFile(hFile, vertices_.data(),  vtxCount_  * sizeof(Vec3f),       &written, nullptr);
-        WriteFile(hFile, triangles_.data(), triCount_  * sizeof(ColTriangle),  &written, nullptr);
+        WriteFile(hFile, vertices_.data(),  static_cast<DWORD>(vertices_.size()  * sizeof(Vec3f)),       &written, nullptr);
+        WriteFile(hFile, triangles_.data(), static_cast<DWORD>(triangles_.size() * sizeof(ColTriangle)), &written, nullptr);
         CloseHandle(hFile);
 
-        std::printf("[CollisionDumper] Written %u vertices, %u triangles to arena.chcol\n",
-                    vtxCount_, triCount_);
+        std::printf("[CollisionDumper] Written %zu vertices, %zu triangles to arena.chcol\n",
+                    vertices_.size(), triangles_.size());
 #else
         std::printf("[CollisionDumper] File output requires Windows.\n");
 #endif
