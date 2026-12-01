@@ -18,6 +18,14 @@ function(chornobyl_add_test test_name)
     add_test(NAME ${test_name} COMMAND ${test_name})
 endfunction()
 
+# ENet is a static library on Windows; its Winsock/winmm dependencies must be
+# linked explicitly by every consumer (CMake does not propagate them).
+function(chornobyl_link_enet_platform test_name)
+    if(WIN32)
+        target_link_libraries(${test_name} PRIVATE ws2_32 winmm)
+    endif()
+endfunction()
+
 # Phase 1: /Shared Binary Protocol, .chcol Collision & Quantization
 chornobyl_add_test(TestSharedPackets TestSharedPackets.cpp)
 chornobyl_add_test(TestNetworkQos TestNetworkQos.cpp)
@@ -35,6 +43,7 @@ chornobyl_add_test(TestZeroAlloc
 )
 target_include_directories(TestZeroAlloc PRIVATE $<$<BOOL:${enet_SOURCE_DIR}>:${enet_SOURCE_DIR}/include>)
 target_link_libraries(TestZeroAlloc PRIVATE enet)
+chornobyl_link_enet_platform(TestZeroAlloc)
 
 # End-to-end loopback: 3-way auth, batched snapshots, acks, ping/pong, rate limiting
 chornobyl_add_test(TestNetcodeLoopback
@@ -47,6 +56,7 @@ chornobyl_add_test(TestNetcodeLoopback
 )
 target_include_directories(TestNetcodeLoopback PRIVATE $<$<BOOL:${enet_SOURCE_DIR}>:${enet_SOURCE_DIR}/include>)
 target_link_libraries(TestNetcodeLoopback PRIVATE enet)
+chornobyl_link_enet_platform(TestNetcodeLoopback)
 
 chornobyl_add_test(TestSpatialAndLag
     TestSpatialAndLag.cpp
@@ -64,6 +74,7 @@ chornobyl_add_test(TestServerSystems
 )
 target_include_directories(TestServerSystems PRIVATE $<$<BOOL:${enet_SOURCE_DIR}>:${enet_SOURCE_DIR}/include>)
 target_link_libraries(TestServerSystems PRIVATE enet)
+chornobyl_link_enet_platform(TestServerSystems)
 
 # Phase 3: /Client-Mod Lock-Free SPSC, SnapshotInterpolator & MockUE5SDK Systems
 chornobyl_add_test(TestClientConcurrency
@@ -89,6 +100,7 @@ chornobyl_add_test(TestMasterAndSecurity
 )
 target_include_directories(TestMasterAndSecurity PRIVATE $<$<BOOL:${enet_SOURCE_DIR}>:${enet_SOURCE_DIR}/include>)
 target_link_libraries(TestMasterAndSecurity PRIVATE enet)
+chornobyl_link_enet_platform(TestMasterAndSecurity)
 
 # Phase D (Tasks 11 & 12): Launcher Auto-Installer & 3D Lobby/Loadout Tests
 chornobyl_add_test(TestLauncherAndInstaller
