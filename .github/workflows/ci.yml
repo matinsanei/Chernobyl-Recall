@@ -17,6 +17,7 @@ jobs:
         run: >
           cmake -B build
           -DCMAKE_BUILD_TYPE=Release
+          -DCMAKE_POLICY_VERSION_MINIMUM=3.5
           -DCHORNOBYL_BUILD_SERVER=ON
           -DCHORNOBYL_BUILD_MASTER_SERVER=ON
           -DCHORNOBYL_BUILD_LAUNCHER=ON
@@ -25,7 +26,7 @@ jobs:
       - name: Build All Targets
         run: cmake --build build -j$(nproc)
 
-      - name: Run CTest Suite (9 Suites)
+      - name: Run CTest Suite (13 Suites)
         run: ctest --test-dir build --output-on-failure
 
       - name: Run Spatial BVH & LagCompensator Self-Tests
@@ -62,11 +63,23 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
-      - name: Configure CMake (Visual Studio 17 2022 x64)
+      - name: Report Windows toolchain
+        shell: pwsh
+        run: |
+          Get-CimInstance Win32_OperatingSystem | Select-Object -ExpandProperty Caption
+          cmake --version
+          $vswhere = "${env:ProgramFiles(x86)}\Microsoft Visual Studio\Installer\vswhere.exe"
+          if (Test-Path $vswhere) {
+            & $vswhere -latest -products * -requires Microsoft.VisualStudio.Component.VC.Tools.x86.x64 -property installationPath
+          } else {
+            Write-Error "vswhere.exe not found - this is not a Windows image with Visual Studio."
+          }
+
+      - name: Configure CMake (MSVC x64)
         run: >
           cmake -B build
-          -G "Visual Studio 17 2022"
           -A x64
+          -DCMAKE_POLICY_VERSION_MINIMUM=3.5
           -DBUILD_KERNEL_DRIVER=OFF
           -DCHORNOBYL_BUILD_SERVER=ON
           -DCHORNOBYL_BUILD_MASTER_SERVER=ON
