@@ -6,7 +6,9 @@
 #include <chrono>
 #include <cmath>
 #include <cstdio>
+#include <cstdlib>
 #include <cstring>
+#include <random>
 
 namespace chornobyl::server {
 
@@ -134,6 +136,22 @@ bool ServerCore::initialize() {
 
     lootManager_.initializeMapLoot(currentUtcMs(), 240);
     spatialWorld_.generateTestArena();
+
+    // Initialize server-side authentication key from environment (or CSPRNG/dev fallback; never in /Shared)
+    if (const char* envKey = std::getenv("CHORNOBYL_SERVER_KEY")) {
+        const std::size_t len = std::min<std::size_t>(std::strlen(envKey), serverAuthKey_.size());
+        std::memcpy(serverAuthKey_.data(), envKey, len);
+    } else if (config_.allowDevLoopback) {
+        // Ephemeral dev-loopback key shared only across local test harness processes
+        constexpr const char kDevKey[] = "Chornobyl_Local_Dev_Loopback_Key";
+        std::memcpy(serverAuthKey_.data(), kDevKey, sizeof(kDevKey) - 1);
+    } else {
+        std::random_device rd;
+        for (std::size_t i = 0; i < serverAuthKey_.size(); i += 4) {
+            const uint32_t r = rd();
+            std::memcpy(serverAuthKey_.data() + i, &r, 4);
+        }
+    }
     // Snap all pre-spawned loot items to actual terrain/floor height
     // (exposed through LootManager's internal array — snapping is done
     //  via the public snap API for each item at init time)
@@ -192,6 +210,18 @@ void ServerCore::tick(float dtSec) noexcept {
     }
 
     broadcastPlayerStates();
+
+    // Record zero-allocation 60-tick hitbox snapshot for Lag Compensation (Hit Rewind)
+    for (std::size_t i = 0; i < players_.size(); ++i) {
+        const PlayerSlot& p = players_[i];
+        snapshotScratch_[i] = PlayerHitboxSnapshot{
+            .active      = (p.active && p.authenticated && p.alive),
+            .position    = p.position,
+            .stanceFlags = p.stanceFlags,
+        };
+    }
+    lagCompensator_.recordSnapshot(currentUtcMs(), snapshotScratch_);
+
     enet_host_flush(host_);
 }
 
@@ -256,6 +286,14 @@ void ServerCore::handleDatagram(ENetPeer* peer, std::span<const std::byte> datag
     }
     const net::PacketHeader& header = *headerOpt;
 
+    if (header.type == net::PacketType::C2S_Hello) {
+        handleHello(peer, header, datagram);
+        return;
+    }
+    if (header.type == net::PacketType::C2S_AuthResponse) {
+        handleAuthResponse(peer, header, datagram);
+        return;
+    }
     if (header.type == net::PacketType::C2S_Handshake) {
         handleHandshake(peer, header, datagram);
         return;
@@ -282,6 +320,129 @@ void ServerCore::handleDatagram(ENetPeer* peer, std::span<const std::byte> datag
         default:
             break;
     }
+}
+
+void ServerCore::handleHello(
+    ENetPeer* peer,
+    const net::PacketHeader& header,
+    std::span<const std::byte> datagram) noexcept
+{
+    const auto payloadOpt = net::parsePayload<net::C2S_HelloPacket>(datagram, header);
+    if (!payloadOpt.has_value()) {
+        return;
+    }
+    const net::C2S_HelloPacket& req = *payloadOpt;
+    const uint64_t nowMs = currentUtcMs();
+
+    if (req.protocolVersion != net::kProtocolVersion) {
+        net::S2C_HandshakeAckPacket ack{};
+        ack.status = net::HandshakeStatus::RejectedVersion;
+        sendPacket(peer, net::PacketType::S2C_HandshakeAck, net::NetworkChannel::Control, ack);
+        enet_peer_disconnect_later(peer, 0);
+        return;
+    }
+
+    PlayerSlot* slot = findPlayerByPeer(peer);
+    if (slot == nullptr) {
+        slot = allocateSlot(peer);
+    }
+    if (slot == nullptr) {
+        net::S2C_HandshakeAckPacket ack{};
+        ack.status = net::HandshakeStatus::RejectedServerFull;
+        sendPacket(peer, net::PacketType::S2C_HandshakeAck, net::NetworkChannel::Control, ack);
+        enet_peer_disconnect_later(peer, 0);
+        return;
+    }
+
+    // Generate cryptographically random 128-bit challenge nonce per-peer
+    std::random_device rd;
+    for (std::size_t i = 0; i < slot->challengeNonce.size(); i += 4) {
+        const uint32_t r = rd();
+        std::memcpy(slot->challengeNonce.data() + i, &r, 4);
+    }
+
+    slot->pendingChallenge      = true;
+    slot->authenticated         = false;
+    slot->challengeIssuedMs     = nowMs;
+    slot->pendingClientBuildId  = req.clientBuildId;
+    slot->moduleIntegrityDigest = req.moduleIntegrityDigest;
+    slot->callsign              = req.playerCallsign;
+
+    const net::S2C_AuthChallengePacket challenge{
+        .challengeNonce    = slot->challengeNonce,
+        .serverTimestampMs = nowMs,
+    };
+    sendPacket(peer, net::PacketType::S2C_AuthChallenge, net::NetworkChannel::Control, challenge);
+}
+
+void ServerCore::handleAuthResponse(
+    ENetPeer* peer,
+    const net::PacketHeader& header,
+    std::span<const std::byte> datagram) noexcept
+{
+    const auto payloadOpt = net::parsePayload<net::C2S_AuthResponsePacket>(datagram, header);
+    if (!payloadOpt.has_value()) {
+        return;
+    }
+    const net::C2S_AuthResponsePacket& req = *payloadOpt;
+    const uint64_t nowMs = currentUtcMs();
+
+    PlayerSlot* slot = findPlayerByPeer(peer);
+    if (slot == nullptr || !slot->pendingChallenge) {
+        return;
+    }
+
+    net::S2C_HandshakeAckPacket ack{
+        .status           = net::HandshakeStatus::Accepted,
+        .matchState       = matchState_,
+        .assignedPlayerId = net::kInvalidPlayerId,
+        .serverTickRate   = config_.tickRateHz,
+        .serverTimeMs     = nowMs,
+        .sessionSalt      = slot->challengeIssuedMs ^ 0xA5A55A5A12345678ULL,
+    };
+
+    // Strict 3-second RTT window
+    if (nowMs < slot->challengeIssuedMs || (nowMs - slot->challengeIssuedMs) > config_.challengeWindowMs) {
+        ack.status = net::HandshakeStatus::RejectedTimeout;
+        sendPacket(peer, net::PacketType::S2C_HandshakeAck, net::NetworkChannel::Control, ack);
+        enet_peer_disconnect_later(peer, 0);
+        return;
+    }
+
+    // Constant-time challenge nonce match
+    uint8_t nonceDiff = 0;
+    for (std::size_t i = 0; i < 16; ++i) {
+        nonceDiff |= static_cast<uint8_t>(req.challengeNonce[i] ^ slot->challengeNonce[i]);
+    }
+
+    const auto expectedSig = net::computeAuthChallengeResponse(
+        slot->challengeNonce,
+        slot->challengeIssuedMs,
+        slot->moduleIntegrityDigest,
+        serverAuthKey_
+    );
+
+    if (nonceDiff != 0 || !crypto::constantTimeEqual(req.responseSignature, expectedSig)) {
+        ack.status = net::HandshakeStatus::RejectedAntiCheat;
+        sendPacket(peer, net::PacketType::S2C_HandshakeAck, net::NetworkChannel::Control, ack);
+        enet_peer_disconnect_later(peer, 0);
+        return;
+    }
+
+    slot->pendingChallenge    = false;
+    slot->authenticated       = true;
+    slot->alive               = true;
+    slot->health              = 100;
+    slot->radiation           = 0;
+    slot->currentStamina      = 100;
+    slot->staminaFloat        = 100.0f;
+    slot->lastTransformTimeMs = nowMs;
+    slot->campAnchorPos       = slot->position;
+
+    ack.assignedPlayerId = slot->playerId;
+    sendPacket(peer, net::PacketType::S2C_HandshakeAck, net::NetworkChannel::Control, ack);
+    sendInitialLootToPeer(peer);
+    sendLoadoutSync(*slot);
 }
 
 void ServerCore::handleHandshake(
@@ -319,7 +480,9 @@ void ServerCore::handleHandshake(
     const auto expectedHash = net::computeDynamicSessionHash(
         req.timestampUtcMs,
         req.sessionNonce,
-        req.clientBuildId
+        req.clientBuildId,
+        std::array<uint8_t, 32>{},
+        serverAuthKey_
     );
     if (!crypto::constantTimeEqual(req.dynamicSessionHash, expectedHash)) {
         ack.status = net::HandshakeStatus::RejectedAntiCheat;
@@ -367,7 +530,7 @@ void ServerCore::handleHeartbeat(
     const net::HeartbeatPacket reply{
         .clientTimeMs   = payloadOpt->clientTimeMs,
         .challengeNonce = payloadOpt->challengeNonce,
-        .responseDigest = net::computeHeartbeatResponse(0, payloadOpt->challengeNonce, payloadOpt->clientTimeMs),
+        .responseDigest = net::computeHeartbeatResponse(0, payloadOpt->challengeNonce, payloadOpt->clientTimeMs, serverAuthKey_),
     };
     sendPacket(peer, net::PacketType::S2C_HeartbeatAck, net::NetworkChannel::Control, reply);
 }
@@ -450,8 +613,8 @@ void ServerCore::handleWeaponFire(
         return;
     }
     const net::C2S_WeaponFirePacket& shot = *payloadOpt;
+    const uint64_t nowMs = currentUtcMs();
 
-    constexpr float kHitRadiusCmSq = 90.0f * 90.0f;
     // Weapon penetration power by weapon ID range (TODO: extend via loadout table)
     auto getWeaponPen = [](uint16_t wid) noexcept -> uint8_t {
         if (wid >= 100 && wid < 150) return 12; // 5.45x39 / intermediate calibers
@@ -466,25 +629,33 @@ void ServerCore::handleWeaponFire(
             continue;
         }
 
-        const float toTargetX = target.position.x - shot.muzzleOrigin.x;
-        const float toTargetY = target.position.y - shot.muzzleOrigin.y;
-        const float toTargetZ = target.position.z - shot.muzzleOrigin.z;
-        const float proj = toTargetX * shot.aimDirection.x + toTargetY * shot.aimDirection.y + toTargetZ * shot.aimDirection.z;
-        if (proj < 0.0f) {
-            continue;
-        }
+        // Rewind target hitbox to clientRenderTimestampMs (clamped to max 250ms rewind)
+        net::Vec3f targetBasePos = target.position;
+        float capsuleHeightCm    = LagCompensator::capsuleHeightForStance(target.stanceFlags);
+        (void)lagCompensator_.getRewoundPlayerPose(
+            target.playerId,
+            nowMs,
+            shot.clientRenderTimestampMs,
+            targetBasePos,
+            capsuleHeightCm
+        );
 
-        const float closestX = shot.muzzleOrigin.x + shot.aimDirection.x * proj;
-        const float closestY = shot.muzzleOrigin.y + shot.aimDirection.y * proj;
-        const float closestZ = shot.muzzleOrigin.z + shot.aimDirection.z * proj;
-        const float dx = target.position.x - closestX;
-        const float dy = target.position.y - closestY;
-        const float dz = target.position.z - closestZ;
-
-        if ((dx * dx + dy * dy + dz * dz) <= kHitRadiusCmSq) {
+        float hitDistCm = 0.0f;
+        if (LagCompensator::rayIntersectsCapsule(
+                shot.muzzleOrigin,
+                shot.aimDirection,
+                targetBasePos,
+                capsuleHeightCm,
+                kPlayerCapsuleRadiusCm,
+                hitDistCm))
+        {
             // Wall-occlusion check via BVH raycaster before confirming the hit
             const collision::Vec3f muzzle{shot.muzzleOrigin.x, shot.muzzleOrigin.y, shot.muzzleOrigin.z};
-            const collision::Vec3f targetPt{target.position.x, target.position.y, target.position.z};
+            const collision::Vec3f targetPt{
+                targetBasePos.x,
+                targetBasePos.y,
+                targetBasePos.z + capsuleHeightCm * 0.5f
+            };
             if (!spatialWorld_.validateShotLineOfSight(muzzle, targetPt, weaponPen)) {
                 continue; // Blocked by wall
             }

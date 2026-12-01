@@ -1,5 +1,6 @@
 #pragma once
 
+#include "LagCompensator.hpp"
 #include "LootManager.hpp"
 #include "MasterServerPackets.hpp"
 #include "NetworkPackets.hpp"
@@ -21,6 +22,7 @@ struct ServerConfig {
     uint16_t port                 = 7777;
     uint32_t tickRateHz           = 60;
     uint32_t handshakeWindowMs    = 30000;
+    uint32_t challengeWindowMs    = 3000; // Strict 3-second RTT window for 3-way challenge-response
     float    antiCampRadiusCm     = 500.0f;
     float    antiCampThresholdSec = 45.0f;
     float    antiCampDamagePerSec = 6.0f;
@@ -61,6 +63,13 @@ struct PlayerSlot {
     float      stationarySeconds    = 0.0f;
     float      radiationDamageAccum = 0.0f;
     bool       campingFlagged       = false;
+
+    // 3-Way Challenge-Response Authentication state
+    bool                    pendingChallenge      = false;
+    std::array<uint8_t, 16> challengeNonce{};
+    uint64_t                challengeIssuedMs     = 0;
+    uint32_t                pendingClientBuildId  = 0;
+    std::array<uint8_t, 32> moduleIntegrityDigest{};
 
     // Speed-hack sanity check
     uint64_t lastTransformTimeMs = 0;
@@ -113,6 +122,8 @@ private:
     void handleDisconnect(ENetPeer* peer) noexcept;
     void handleDatagram(ENetPeer* peer, std::span<const std::byte> datagram) noexcept;
 
+    void handleHello(ENetPeer* peer, const net::PacketHeader& header, std::span<const std::byte> datagram) noexcept;
+    void handleAuthResponse(ENetPeer* peer, const net::PacketHeader& header, std::span<const std::byte> datagram) noexcept;
     void handleHandshake(ENetPeer* peer, const net::PacketHeader& header, std::span<const std::byte> datagram) noexcept;
     void handleHeartbeat(ENetPeer* peer, const net::PacketHeader& header, std::span<const std::byte> datagram) noexcept;
     void handlePlayerInput(PlayerSlot& player, std::span<const std::byte> datagram, const net::PacketHeader& header) noexcept;
@@ -154,7 +165,10 @@ private:
 
     LootManager         lootManager_{};
     SpatialWorld        spatialWorld_{};
+    LagCompensator      lagCompensator_{};
+    std::array<PlayerHitboxSnapshot, net::kMaxLobbyPlayers> snapshotScratch_{};
     EmissionZoneManager emission_{};
+    std::array<uint8_t, 32> serverAuthKey_{};
     net::MatchState     matchState_             = net::MatchState::Lobby;
     uint16_t            activePlayers_          = 0;
     uint16_t            alivePlayers_           = 0;
