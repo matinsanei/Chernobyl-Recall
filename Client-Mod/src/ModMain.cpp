@@ -301,18 +301,21 @@ private:
         std::array<std::byte, net::kMaxPacketBytes> txBuf{};
         uint32_t txSeq = 0;
 
-        auto sendControl = [&](net::PacketType type, const auto& payload, bool reliable) {
+        auto sendControl = [&](net::PacketType type, const auto& payload, bool reliable) -> bool {
             const std::size_t bytes = net::serializePacket(
                 txBuf, type, net::NetworkChannel::Control, ++txSeq, currentUtcMs(), payload);
             if (bytes == 0) {
-                return;
+                return false;
             }
             const enet_uint32 flags = static_cast<enet_uint32>(reliable ? ENET_PACKET_FLAG_RELIABLE : 0);
             if (ENetPacket* pkt = enet_packet_create(txBuf.data(), bytes, flags)) {
                 if (enet_peer_send(peer, static_cast<enet_uint8>(net::NetworkChannel::Control), pkt) != 0) {
                     enet_packet_destroy(pkt);
+                    return false;
                 }
+                return true;
             }
+            return false;
         };
 
         auto sendHello = [&]() {
@@ -336,6 +339,7 @@ private:
             while (enet_host_service(client, &ev, 2) > 0) {
                 if (ev.type == ENET_EVENT_TYPE_CONNECT) {
                     helloConnected_ = true;
+                    lastChallengeRecvMs_ = 0;
                     sendHello();
                 } else if (ev.type == ENET_EVENT_TYPE_RECEIVE) {
                     const std::span<const std::byte> dgram(
@@ -346,6 +350,9 @@ private:
                         switch (hdr->type) {
                             case net::PacketType::S2C_AuthChallenge:
                                 if (const auto ch = net::parsePayload<net::S2C_AuthChallengePacket>(dgram, *hdr)) {
+                                    // Pause Hello retries while this challenge is in flight:
+                                    // a newer Hello would supersede it server-side.
+                                    lastChallengeRecvMs_ = currentUtcMs();
                                     net::C2S_AuthResponsePacket resp{};
                                     resp.challengeNonce    = ch->challengeNonce;
                                     resp.clientTimestampMs = currentUtcMs();
@@ -371,6 +378,10 @@ private:
                                     if (ack->status == net::HandshakeStatus::Accepted) {
                                         // Publish only; the game thread applies it to RemotePlayerManager.
                                         localPlayerId_.store(ack->assignedPlayerId, std::memory_order_relaxed);
+                                        // Pre-auth probes were unanswered; start clean.
+                                        rttEstimator_.reset();
+                                        netJitterMs_.store(0.0f, std::memory_order_relaxed);
+                                        lastChallengeRecvMs_ = 0;
                                     }
                                 }
                                 break;
@@ -499,29 +510,33 @@ private:
                 break;
             }
 
-            // Unauthenticated retry: a rate-limited or lost Hello must not strand us.
+            // Unauthenticated retry: a rate-limited or lost Hello must not strand us,
+            // but never supersede a challenge that is still in flight.
             if (helloConnected_ && localPlayerId_.load(std::memory_order_relaxed) == net::kInvalidPlayerId) {
                 const uint64_t retryNow = currentUtcMs();
-                if (retryNow - lastHelloSentMs_ >= 1000ULL) {
+                const bool awaitingChallenge =
+                    lastChallengeRecvMs_ != 0 && (retryNow - lastChallengeRecvMs_) < 3000ULL;
+                if (!awaitingChallenge && retryNow - lastHelloSentMs_ >= 1000ULL) {
                     sendHello();
                 }
             }
 
-            // 1 Hz RTT probe (also drives client-side loss estimation).
+            const bool authedClient =
+                localPlayerId_.load(std::memory_order_relaxed) != net::kInvalidPlayerId;
+
+            // 1 Hz RTT probe once authenticated; only count probes actually sent.
             const uint64_t loopNowMs = currentUtcMs();
-            if (loopNowMs - lastPingSentMs_ >= 1000ULL) {
+            if (authedClient && loopNowMs - lastPingSentMs_ >= 1000ULL) {
                 lastPingSentMs_ = loopNowMs;
-                rttEstimator_.recordSent();
-                sendControl(net::PacketType::C2S_NetworkPing,
-                            net::C2S_NetworkPingPacket{.clientSendMs = loopNowMs, .clientTick = 0},
-                            false);
+                if (sendControl(net::PacketType::C2S_NetworkPing,
+                                net::C2S_NetworkPingPacket{.clientSendMs = loopNowMs, .clientTick = 0},
+                                false)) {
+                    rttEstimator_.recordSent();
+                }
             }
 
             // Drain outbound queues -> ENet. Data-plane packets are only valid once
             // the server has assigned our player id; pre-auth entries are discarded.
-            const bool authedClient =
-                localPlayerId_.load(std::memory_order_relaxed) != net::kInvalidPlayerId;
-
             net::C2S_PlayerInputPacket outInput{};
             while (txInputs_.pop(outInput)) {
                 if (!authedClient) {
@@ -595,6 +610,7 @@ private:
     uint64_t              lastPingSentMs_ = 0;
     uint64_t              lastAckSentMs_  = 0;
     uint64_t              lastHelloSentMs_ = 0; // network thread only
+    uint64_t              lastChallengeRecvMs_ = 0; // network thread only
     bool                  helloConnected_  = false; // network thread only
 
     // Game-thread only

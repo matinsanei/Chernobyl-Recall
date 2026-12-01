@@ -380,11 +380,7 @@ void ServerCore::handleDatagram(ENetPeer* peer, std::span<const std::byte> datag
     // ---- Authenticated data plane ----
     PlayerSlot* player = findPlayerByPeer(peer);
     if (player == nullptr || !player->authenticated) {
-        // Pre-auth data-plane traffic has its OWN bucket so it can never drain the
-        // handshake-control budget and stall a legitimate challenge/response.
-        if (PendingAuthSlot* pending = findPendingByPeer(peer)) {
-            (void)pending->dataBucket.tryConsume(currentUtcMs());
-        }
+        // Data-plane packets are meaningless before authentication; drop them.
         return;
     }
 
@@ -459,9 +455,8 @@ PendingAuthSlot* ServerCore::allocatePending(ENetPeer* peer, uint64_t nowMs) noe
             pending.active            = true;
             pending.peer              = peer;
             pending.challengeIssuedMs = nowMs;
+            pending.stagingStartedMs  = nowMs;
             pending.bucket.configure(8.0f, 16.0f); // Pre-auth handshake throttle
-            pending.dataBucket.configure(static_cast<float>(config_.preAuthDataPerSec),
-                                         static_cast<float>(config_.preAuthDataBurst));
             return &pending;
         }
     }
@@ -477,9 +472,18 @@ void ServerCore::expirePendingAuths(uint64_t nowMs) noexcept {
         if (!pending.active) {
             continue;
         }
-        const bool expired = (nowMs >= pending.challengeIssuedMs)
+        const bool challengeExpired = (nowMs >= pending.challengeIssuedMs)
             && ((nowMs - pending.challengeIssuedMs) > config_.pendingAuthTimeoutMs);
-        if (expired) {
+        // Hello retries refresh challengeIssuedMs, so enforce an absolute cap too:
+        // a peer cannot hold an ENet slot indefinitely by trickling Hellos.
+        const bool lifetimeExpired = (nowMs >= pending.stagingStartedMs)
+            && ((nowMs - pending.stagingStartedMs) > config_.pendingAuthLifetimeMs);
+        if (challengeExpired || lifetimeExpired) {
+            // Reclaim the ENet peer too: ENet's peer slots are a shared, limited
+            // resource (100), so idle unauthenticated sockets must not hold them.
+            if (pending.peer != nullptr) {
+                enet_peer_disconnect_later(pending.peer, 0);
+            }
             clearPending(pending);
         }
     }
@@ -625,7 +629,13 @@ void ServerCore::handleAuthResponse(
         serverAuthKey_
     );
 
-    if (nonceDiff != 0 || !crypto::constantTimeEqual(req.responseSignature, expectedSig)) {
+    if (nonceDiff != 0) {
+        // Stale response to a challenge that a newer Hello superseded. This is a
+        // normal client retry race, not an attack: ignore it without a strike.
+        return;
+    }
+
+    if (!crypto::constantTimeEqual(req.responseSignature, expectedSig)) {
         ++pending->failedAttempts;
         ack.status = net::HandshakeStatus::RejectedAntiCheat;
         sendPacket(peer, net::PacketType::S2C_HandshakeAck, net::NetworkChannel::Control, ack);
@@ -833,16 +843,36 @@ void ServerCore::handlePlayerInput(
     }
 
     const uint64_t nowMs = currentUtcMs();
+    net::Vec3f acceptedPosition = input.position;
     if (player.lastTransformTimeMs > 0 && player.lastInputSeq > 0) {
         const float dtSec = std::max(0.016f, static_cast<float>(nowMs - player.lastTransformTimeMs) / 1000.0f);
         const float maxDelta = config_.maxSpeedCmPerSec * dtSec + 300.0f;
-        if (distanceSquared3D(player.position, input.position) > maxDelta * maxDelta) {
-            ++player.speedViolations;
+        const float distSq = distanceSquared3D(player.position, input.position);
+        if (distSq > maxDelta * maxDelta) {
+            // Rate-limit violation counting: a single client-side discontinuity
+            // (respawn/root-motion snap) produces a burst of inputs and must not
+            // instantly add up to a kick.
+            if (player.lastViolationMs != 0 && (nowMs - player.lastViolationMs) > 2000ULL) {
+                player.speedViolations = 0;
+            }
+            if (player.lastViolationMs == 0 || (nowMs - player.lastViolationMs) > 250ULL) {
+                ++player.speedViolations;
+                player.lastViolationMs = nowMs;
+            }
             if (config_.maxSpeedViolationsBeforeKick > 0 &&
                 player.speedViolations >= config_.maxSpeedViolationsBeforeKick) {
                 kickPlayer(player, net::DisconnectReason::AntiCheatKick);
+                return;
             }
-            return;
+
+            // Accept a position clamped to the maximum legal step so an honest
+            // player recovers from a snap, while a teleporter only ever moves at
+            // the same max speed as everyone else.
+            const float dist = std::sqrt(distSq);
+            const float scale = (dist > 0.0f) ? (maxDelta / dist) : 0.0f;
+            acceptedPosition.x = player.position.x + (input.position.x - player.position.x) * scale;
+            acceptedPosition.y = player.position.y + (input.position.y - player.position.y) * scale;
+            acceptedPosition.z = player.position.z + (input.position.z - player.position.z) * scale;
         }
     }
 
@@ -873,7 +903,7 @@ void ServerCore::handlePlayerInput(
 
     player.lastInputSeq        = input.inputSequence;
     player.lastClientTick      = input.clientTick;
-    player.position            = input.position;
+    player.position            = acceptedPosition;
     player.velocity            = input.velocity;
     player.yawQuantized        = input.yawQuantized;
     player.pitchQuantized      = input.pitchQuantized;
@@ -1191,12 +1221,20 @@ void ServerCore::broadcastSnapshotBatches(float dtSec) noexcept {
         return;
     }
 
+    // Reserve at least half of every batch for ordinary relevance selection so a
+    // damage storm (e.g. an emission damaging many players) can never starve the
+    // nearby undamaged players an observer actually needs to see.
+    const std::size_t maxForcedPerBatch =
+        std::max<std::size_t>(1, maxEntries / 2);
+    const float forcedRangeSq = net::kInterestMidRadiusCm * net::kInterestMidRadiusCm;
+
     for (auto& observer : players_) {
         if (!observer.active || !observer.authenticated || observer.peer == nullptr) {
             continue;
         }
 
         batchSelection_.clear();
+        std::size_t forcedCount = 0;
 
         for (const auto& target : players_) {
             if (!target.active || !target.authenticated) {
@@ -1215,13 +1253,18 @@ void ServerCore::broadcastSnapshotBatches(float dtSec) noexcept {
 
             priority = std::min(priority + gain * dtSec, net::kPriorityMaxAccum);
 
-            const bool forced =
-                (target.playerId == observer.playerId) ||
-                (target.lastDamageTick != 0 && (tickCounter_ - target.lastDamageTick) <= 2U);
+            const bool self = (target.playerId == observer.playerId);
+            const bool recentlyDamaged =
+                target.lastDamageTick != 0 && (tickCounter_ - target.lastDamageTick) <= 2U;
+            const bool forced = self ||
+                (recentlyDamaged && distSq <= forcedRangeSq && forcedCount < maxForcedPerBatch);
 
             if (forced) {
-                // Self + freshly-damaged/dead states are replicated immediately.
-                batchSelection_.insert(target.playerId, priority + 1000.0f);
+                if (!self) {
+                    ++forcedCount;
+                }
+                // Self always wins; nearby damage gets a small boost, not absolute priority.
+                batchSelection_.insert(target.playerId, priority + (self ? 1000.0f : 2.0f));
             } else if (priority >= net::kPriorityThreshold) {
                 batchSelection_.insert(target.playerId, priority);
             }
@@ -1530,10 +1573,13 @@ void ServerCore::sendMasterRegistration() noexcept {
     req.avgTickMs      = avgTickTimeMs_;
     std::snprintf(req.serverName.data(), req.serverName.size(), "Chornobyl_%u", config_.port);
     req.timestampUtcMs = currentUtcMs();
+    static std::random_device registrationRng;
+    req.registrationNonce =
+        (static_cast<uint64_t>(registrationRng()) << 32) ^ static_cast<uint64_t>(registrationRng());
     req.authDigest     = master::computeServerRegistrationProof(
         req.serverName, req.gamePort, req.zone,
         req.maxPlayers, req.currentPlayers, req.matchState, req.avgTickMs,
-        req.timestampUtcMs, serverAuthKey_);
+        req.registrationNonce, req.timestampUtcMs, serverAuthKey_);
 
     const std::size_t bytes = master::serializeMasterPacket(
         txBuffer_, master::MasterPacketType::ServerRegisterRequest, ++txSequence_, currentUtcMs(), req

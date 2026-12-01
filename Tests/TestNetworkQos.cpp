@@ -23,7 +23,7 @@ static_assert(sizeof(S2C_NetworkPongPacket) == 24);
 static_assert(sizeof(C2S_ClientAckPacket) == 12);
 static_assert(sizeof(S2C_NetStatsPacket) == 24);
 static_assert(sizeof(S2C_PlayerStateBatchHeader) == 16);
-static_assert(sizeof(ServerRegisterReqPacket) == 84);
+static_assert(sizeof(ServerRegisterReqPacket) == 92);
 static_assert(kMaxStateBatchDatagramBytes <= kMaxPacketBytes);
 
 int main() {
@@ -47,6 +47,19 @@ int main() {
         window.reset();
         CH_EXPECT_TRUE(window.accept(0));
         CH_EXPECT_FALSE(window.accept(0));
+    }
+
+    // -----------------------------------------------------------------------
+    // SequenceWindow: 32-bit serial-number wraparound (RFC 1982)
+    // -----------------------------------------------------------------------
+    {
+        SequenceWindow wrap;
+        CH_EXPECT_TRUE(wrap.accept(0xFFFFFFFEu));
+        CH_EXPECT_TRUE(wrap.accept(0xFFFFFFFFu));
+        CH_EXPECT_TRUE(wrap.accept(0u)); // Newer across the wrap boundary
+        CH_EXPECT_TRUE(wrap.accept(1u));
+        CH_EXPECT_FALSE(wrap.accept(1u));
+        CH_EXPECT_FALSE(wrap.accept(0xFFFFFF00u)); // Too far behind
     }
 
     // -----------------------------------------------------------------------
@@ -235,43 +248,67 @@ int main() {
         std::array<char, 32> name{};
         std::snprintf(name.data(), name.size(), "Pripyat_Node_01");
 
+        constexpr uint64_t kNonce = 0x1122334455667788ULL;
+
         const auto proof = computeServerRegistrationProof(
             name, 7777, MapCropZone::Pripyat, 100, 42, MatchState::Lobby, 16.66f,
-            1700000000000ULL, key);
+            kNonce, 1700000000000ULL, key);
         const auto proofAgain = computeServerRegistrationProof(
             name, 7777, MapCropZone::Pripyat, 100, 42, MatchState::Lobby, 16.66f,
-            1700000000000ULL, key);
+            kNonce, 1700000000000ULL, key);
         CH_EXPECT_TRUE(chornobyl::crypto::constantTimeEqual(proof, proofAgain));
 
         const auto proofOtherPort = computeServerRegistrationProof(
             name, 7778, MapCropZone::Pripyat, 100, 42, MatchState::Lobby, 16.66f,
-            1700000000000ULL, key);
+            kNonce, 1700000000000ULL, key);
         CH_EXPECT_FALSE(chornobyl::crypto::constantTimeEqual(proof, proofOtherPort));
 
         const auto proofOtherPlayers = computeServerRegistrationProof(
             name, 7777, MapCropZone::Pripyat, 100, 43, MatchState::Lobby, 16.66f,
-            1700000000000ULL, key);
+            kNonce, 1700000000000ULL, key);
         CH_EXPECT_FALSE(chornobyl::crypto::constantTimeEqual(proof, proofOtherPlayers));
 
         const auto proofOtherTime = computeServerRegistrationProof(
             name, 7777, MapCropZone::Pripyat, 100, 42, MatchState::Lobby, 16.66f,
-            1700000000001ULL, key);
+            kNonce, 1700000000001ULL, key);
         CH_EXPECT_FALSE(chornobyl::crypto::constantTimeEqual(proof, proofOtherTime));
+
+        const auto proofOtherNonce = computeServerRegistrationProof(
+            name, 7777, MapCropZone::Pripyat, 100, 42, MatchState::Lobby, 16.66f,
+            kNonce + 1, 1700000000000ULL, key);
+        CH_EXPECT_FALSE(chornobyl::crypto::constantTimeEqual(proof, proofOtherNonce));
+
+        // A full 32-byte, non-NUL-terminated name must still produce a stable proof
+        // (the master verifies the raw bytes and never rewrites the field).
+        std::array<char, 32> fullName{};
+        fullName.fill('A');
+        const auto fullNameProof1 = computeServerRegistrationProof(
+            fullName, 7777, MapCropZone::Pripyat, 100, 42, MatchState::Lobby, 16.66f,
+            kNonce, 1700000000000ULL, key);
+        const auto fullNameProof2 = computeServerRegistrationProof(
+            fullName, 7777, MapCropZone::Pripyat, 100, 42, MatchState::Lobby, 16.66f,
+            kNonce, 1700000000000ULL, key);
+        CH_EXPECT_TRUE(chornobyl::crypto::constantTimeEqual(fullNameProof1, fullNameProof2));
 
         auto badKey = key;
         badKey[0] ^= 0x01;
         const auto proofBadKey = computeServerRegistrationProof(
             name, 7777, MapCropZone::Pripyat, 100, 42, MatchState::Lobby, 16.66f,
-            1700000000000ULL, badKey);
+            kNonce, 1700000000000ULL, badKey);
         CH_EXPECT_FALSE(chornobyl::crypto::constantTimeEqual(proof, proofBadKey));
 
         // Registration payload round-trip with the new signed fields.
         std::array<std::byte, kMaxPacketBytes> buffer{};
         ServerRegisterReqPacket reg{};
-        reg.gamePort       = 7777;
-        reg.zone           = MapCropZone::Pripyat;
-        reg.timestampUtcMs = 1700000000000ULL;
-        reg.authDigest     = proof;
+        reg.gamePort          = 7777;
+        reg.zone              = MapCropZone::Pripyat;
+        reg.maxPlayers        = 100;
+        reg.currentPlayers    = 42;
+        reg.matchState        = MatchState::Lobby;
+        reg.avgTickMs         = 16.66f;
+        reg.registrationNonce = kNonce;
+        reg.timestampUtcMs    = 1700000000000ULL;
+        reg.authDigest        = proof;
         std::memcpy(reg.serverName.data(), name.data(), name.size());
 
         const std::size_t n = serializeMasterPacket(

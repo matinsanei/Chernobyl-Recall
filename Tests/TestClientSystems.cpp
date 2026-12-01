@@ -7,7 +7,9 @@
 
 #include <array>
 #include <cstdio>
+#include <filesystem>
 #include <memory>
+#include <string>
 #include <vector>
 
 using namespace chornobyl::client;
@@ -127,8 +129,9 @@ int main() {
         const std::size_t bytes = serializeChCol(fileBuf, hdr, verts, tris, nodes);
         CH_EXPECT_TRUE(bytes > sizeof(ChColFileHeader));
 
-        const char* tmpPath = "/tmp/chornobyl_roundtrip_test.chcol";
-        std::FILE* fp = std::fopen(tmpPath, "wb");
+        const std::string tmpPath =
+            (std::filesystem::temp_directory_path() / "chornobyl_roundtrip_test.chcol").string();
+        std::FILE* fp = std::fopen(tmpPath.c_str(), "wb");
         CH_EXPECT_TRUE(fp != nullptr);
         if (fp) {
             std::fwrite(fileBuf.data(), 1, bytes, fp);
@@ -136,14 +139,14 @@ int main() {
         }
 
         std::vector<std::byte> readBack(bytes);
-        std::FILE* fpr = std::fopen(tmpPath, "rb");
+        std::FILE* fpr = std::fopen(tmpPath.c_str(), "rb");
         CH_EXPECT_TRUE(fpr != nullptr);
         if (fpr) {
             const std::size_t rd = std::fread(readBack.data(), 1, bytes, fpr);
             std::fclose(fpr);
             CH_EXPECT_EQ(rd, bytes);
         }
-        std::remove(tmpPath);
+        std::remove(tmpPath.c_str());
 
         auto world = std::make_unique<SpatialWorld>();
         CH_EXPECT_TRUE(world->loadFromMemory(readBack));

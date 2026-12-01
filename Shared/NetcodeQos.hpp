@@ -45,7 +45,8 @@ inline constexpr float kPriorityMaxAccum       = 4.0f;
 // -----------------------------------------------------------------------------
 
 /// Accepts strictly-increasing sequence numbers while absorbing bounded reordering,
-/// and rejects duplicates/replays older than the 64-entry window.
+/// and rejects duplicates/replays older than the 64-entry window. Uses 32-bit
+/// serial-number arithmetic (RFC 1982) so wraparound from 0xFFFFFFFF to 0 works.
 class SequenceWindow {
 public:
     static constexpr std::size_t kWindowBits = 64;
@@ -58,7 +59,8 @@ public:
             return true;
         }
 
-        if (sequence > latest_) {
+        // Signed difference orders serial numbers across the wrap boundary.
+        if (static_cast<int32_t>(sequence - latest_) > 0) {
             const uint32_t shift = sequence - latest_;
             bitmap_ = (shift >= kWindowBits) ? 1ULL : ((bitmap_ << shift) | 1ULL);
             latest_ = sequence;

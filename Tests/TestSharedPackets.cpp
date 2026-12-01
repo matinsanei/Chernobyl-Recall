@@ -35,7 +35,7 @@ static_assert(sizeof(S2C_EmissionZonePacket) == 32 && alignof(S2C_EmissionZonePa
 static_assert(sizeof(S2C_AntiCampEventPacket) == 24 && alignof(S2C_AntiCampEventPacket) == 1);
 
 static_assert(sizeof(MasterPacketHeader) == 19 && alignof(MasterPacketHeader) == 1);
-static_assert(sizeof(ServerRegisterReqPacket) == 84 && alignof(ServerRegisterReqPacket) == 1);
+static_assert(sizeof(ServerRegisterReqPacket) == 92 && alignof(ServerRegisterReqPacket) == 1);
 static_assert(sizeof(ServerRegisterRespPacket) == 7 && alignof(ServerRegisterRespPacket) == 1);
 static_assert(sizeof(ServerHeartbeatReqPacket) == 19 && alignof(ServerHeartbeatReqPacket) == 1);
 static_assert(sizeof(ServerHeartbeatRespPacket) == 2 && alignof(ServerHeartbeatRespPacket) == 1);

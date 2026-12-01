@@ -130,8 +130,7 @@ The server no longer emits one `S2C_PlayerState` datagram per player per tick (O
   | Mid  | ≤ 150 m | 20/s | ~20 Hz |
   | Far  | ≤ 2 km | 5/s | ~5 Hz |
   | Culled | > 2 km | 0 | not replicated |
-- Self state and any player damaged/killed within the last 2 ticks are **force-replicated immediately** for snappy hit/death feedback.
-- Shipped entries **reset their priority to zero**; since near-tier gain refills past the threshold in one tick, uncontended targets still update every tick, while under contention (>24 due near targets) unshipped saturated entries strictly outrank just-shipped ones and rotate in — no player is ever permanently invisible. `TestNetworkQos` asserts this rotation.
+- Self state is always replicated; a player damaged/killed within the last 2 ticks is force-replicated **only within 150 m** of the observer and is **capped at half the batch**, so an emission damage storm can never starve nearby undamaged players. A just-shipped entry resets its priority; near-tier gain refills past the threshold in one tick, so uncontended targets still update every tick while contention rotates fairly. `TestNetworkQos` asserts both.
 - A per-observer byte budget (`maxSnapshotBytesPerTick`, default 1000 B) caps top-priority entries, guaranteeing bounded egress under load.
 
 ### 6.2 Connection Quality: Ping/Pong, Acks & NetStats
@@ -150,25 +149,26 @@ The server no longer emits one `S2C_PlayerState` datagram per player per tick (O
 ### 6.3 Anti-Abuse & Flood Protection
 
 - **Pre-auth staging (`PendingAuthSlot`, 128 entries):** a `C2S_Hello` allocates a staged challenge, *not* a `PlayerSlot`. Unauthenticated peers can never exhaust the 100-slot lobby. Challenges expire after `pendingAuthTimeoutMs` (5 s) and are cleared on `ENET_EVENT_TYPE_DISCONNECT` so recycled peer pointers cannot inherit stale nonces.
-- **Layered handshake budgets:** payload parsing/version validation happen first; then the **per-peer** control bucket (8/s burst 16); only then the **global CPU backstop** (1000/s burst 2000, sized above the theoretical 100-peer × 8/s ceiling). Pre-auth *data-plane* traffic uses a separate per-peer bucket (60/s burst 120), so stray inputs can never drain handshake credit. Global exhaustion answers `S2C_HandshakeAck(RejectedRateLimited)` on the open connection instead of silently dropping.
-- **Client handshake resilience:** the client re-sends `C2S_Hello` (reliable) every 1 s while unauthenticated, and never sends inputs/interacts before it has an assigned id.
+- **Layered handshake budgets:** payload parsing/version validation happen first; then the **per-peer** control bucket (8/s burst 16); only then the **global CPU backstop** (1000/s burst 2000, sized above the theoretical 100-peer × 8/s ceiling). Global exhaustion answers `S2C_HandshakeAck(RejectedRateLimited)` on the open connection instead of silently dropping. Data-plane packets from unauthenticated peers are simply dropped.
+- **Idle-socket reaping:** staged challenges expire after 5 s and the peer's ENet connection is closed; a hard 15 s staging lifetime cannot be extended by trickling Hello retries. Unauthenticated sockets therefore cannot hold the host's 100 peer slots indefinitely.
+- **Client handshake resilience:** the client re-sends `C2S_Hello` (reliable) while unauthenticated, but pauses retries for 3 s after receiving a challenge so an in-flight challenge/response is never superseded; it never sends inputs/interacts before it has an assigned id.
 - **Dev-key containment:** the public `Chornobyl_Local_Dev_Loopback_Key` fallback is honoured **only for genuine loopback peers** on both the game server and the master server. Remote authentication/registration requires `CHORNOBYL_SERVER_KEY`.
 - **Per-peer datagram budget** (240/s burst 480) drops floods before any parsing/validation work.
 - **Per-peer challenge throttle** (8/s burst 16) and a 3-strike failure limit on `C2S_AuthResponse`.
-- **Anti-replay sequence window** (64-entry bitmap) rejects duplicated/stale `C2S_WeaponFire.shotSequence` values.
+- **Anti-replay sequence window** (64-entry bitmap, wrap-safe RFC 1982 serial arithmetic) rejects duplicated/stale `C2S_WeaponFire.shotSequence` values, including across 32-bit wraparound.
 - **Legacy `C2S_Handshake`** (no 3-way challenge) is accepted **only from genuine loopback peers** (`127.0.0.1`/`::1`) with `allowDevLoopback` on. It refuses to re-authenticate an existing/kicked slot, shares the global handshake budget, and can be disabled entirely with `--no-dev-loopback`. Production nodes should run with that flag.
-- **Speed-hack kick:** repeated movement violations (>8) send `S2C_Disconnect(AntiCheatKick)` and disconnect the peer; the client exits its network loop on `S2C_Disconnect`/ENet DISCONNECT instead of spinning on a dead peer.
+- **Speed-hack handling:** over-speed inputs are accepted only as a position clamped to the maximum legal step (an honest snap recovers; a teleporter gains no speed), violations are counted at most once per 250 ms and decay after 2 s, and >8 counted violations send `S2C_Disconnect(AntiCheatKick)`. The client exits its network loop on `S2C_Disconnect`/ENet DISCONNECT instead of spinning on a dead peer.
 - **Client input cadence:** local input is capped at ~60 Hz (matching the server tick) rather than one datagram per render frame, so a 240+ FPS client cannot exhaust its own per-peer budget.
 
 ### 6.4 Master Server Hardening
 
-- `ServerRegisterReqPacket` now carries `timestampUtcMs` + a 32-byte **HMAC-SHA256** proof over every copied field: `serverName | port | zone | maxPlayers | currentPlayers | matchState | avgTickMs | timestamp`, verified with a 60 s replay window. Fixed-size wire strings are NUL-terminated before logging/HMAC use, and every log conversion is precision-bounded (`%.32s`/`%.24s`) so attacker-controlled names cannot cause OOB reads.
-- **Replay guards:** a re-registration must present a strictly newer timestamp than the endpoint's last accepted registration, and the public dev key is accepted from loopback only.
+- `ServerRegisterReqPacket` now carries `registrationNonce`, `timestampUtcMs` and a 32-byte **HMAC-SHA256** proof over every copied field: `serverName | port | zone | maxPlayers | currentPlayers | matchState | avgTickMs | nonce | timestamp`, verified with a 60 s freshness window. The raw 32-byte name is signed byte-for-byte (full-length names work); all log conversions are precision-bounded (`%.32s`/`%.24s`) so attacker-controlled strings cannot cause OOB reads.
+- **Replay guards:** the master keeps a bounded cache of recently accepted registration nonces and rejects any replay from **any** source address within the window; re-registration must also present a strictly newer timestamp than the endpoint's last accepted one. The public dev key is accepted from loopback only.
 - Heartbeats are **peer-bound**: only the ENet connection that registered a `serverId` may update it. Pruned/disconnected records drop their peer pointer immediately, so a recycled `ENetPeer*` can never re-activate a stale listing.
 - Re-registration preserves a **stable `serverId`** for the same `ip:port` (including after pruning); a different endpoint claiming a freed slot always receives a fresh ID.
-- Matchmaking is **load-aware**: score = fill-ratio × 2 + heartbeat freshness − tick-time penalty + preferred-zone bonus.
+- Matchmaking is **load-aware**: score = fill-ratio × 2 + heartbeat freshness − tick-time penalty. The preferred zone is a hard filter, not a score bonus.
 - Per-peer token buckets rate-limit registration (cost 4), matchmaking (cost 1), and heartbeats (cost 0.5); disconnect cleans the bucket and immediately deactivates bound servers.
-- **Self-healing liveness:** a heartbeat from the still-bound peer re-activates a pruned record; the game server retries registration every 3 s while unregistered, and a `ServerHeartbeatResponse(acknowledged=0)` immediately triggers re-registration.
+- **Liveness:** the game server retries registration every 3 s while unregistered, and a `ServerHeartbeatResponse(acknowledged=0)` immediately triggers a fresh signed re-registration.
 
 ### 6.5 Updated Channel Layout
 

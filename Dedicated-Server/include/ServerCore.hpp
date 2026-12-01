@@ -39,10 +39,9 @@ struct ServerConfig {
     uint16_t packetBurstPerClient        = 480;
     uint16_t handshakesPerSec            = 1000; // Global pre-auth backstop (per-peer throttled first)
     uint16_t handshakeBurst              = 2000;
-    uint16_t preAuthDataPerSec           = 60;   // Non-control traffic from unauthenticated peers
-    uint16_t preAuthDataBurst            = 120;
     uint32_t pendingAuthCapacity         = 128;  // Max concurrent pre-auth peers
-    uint32_t pendingAuthTimeoutMs        = 5000; // Reap unauthenticated challenges
+    uint32_t pendingAuthTimeoutMs        = 5000; // Reap idle challenges
+    uint32_t pendingAuthLifetimeMs       = 15000; // Hard cap: no Hello refresh extends this
     uint16_t maxSnapshotEntriesPerBatch  = static_cast<uint16_t>(net::kSnapshotBatchMaxEntries);
     uint16_t maxSnapshotBytesPerTick     = 1000; // Per-observer MTU/budget guard
     uint32_t netStatsIntervalMs          = 2000;
@@ -89,6 +88,7 @@ struct PlayerSlot {
 
     // Speed-hack sanity check
     uint64_t lastTransformTimeMs = 0;
+    uint64_t lastViolationMs     = 0;
     uint32_t speedViolations     = 0;
 
     // -------------------------------------------------------------------------
@@ -120,9 +120,9 @@ struct PendingAuthSlot {
     std::array<char, 24>    callsign{};
     uint32_t                clientBuildId      = 0;
     uint64_t                challengeIssuedMs  = 0;
+    uint64_t                stagingStartedMs   = 0; // Never refreshed by retries
     uint8_t                 failedAttempts     = 0;
-    net::TokenBucket        bucket{};     // Handshake control (Hello/AuthResponse)
-    net::TokenBucket        dataBucket{}; // Pre-auth data-plane (e.g. stray inputs)
+    net::TokenBucket        bucket{}; // Handshake control (Hello/AuthResponse)
 };
 
 /// Authoritative Emission safe-zone state machine.

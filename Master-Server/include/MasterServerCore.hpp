@@ -41,6 +41,13 @@ struct PeerRateEntry {
     net::TokenBucket bucket{};
 };
 
+/// Recently accepted registration nonces, so a sniffed registration cannot be
+/// replayed from any source address within the freshness window.
+struct SeenRegistrationNonce {
+    uint64_t nonce  = 0;
+    uint64_t seenMs = 0;
+};
+
 class MasterServerCore {
 public:
     MasterServerCore() noexcept = default;
@@ -65,6 +72,8 @@ private:
 
     [[nodiscard]] bool allowPeer(ENetPeer* peer, uint64_t nowMs, float cost) noexcept;
     void forgetPeer(ENetPeer* peer) noexcept;
+    [[nodiscard]] bool registrationNonceReplayed(uint64_t nonce, uint64_t nowMs) const noexcept;
+    void rememberRegistrationNonce(uint64_t nonce, uint64_t nowMs) noexcept;
 
     ENetHost* host_ = nullptr;
     std::atomic<bool> running_{false};
@@ -74,6 +83,8 @@ private:
 
     std::array<GameServerRecord, kMaxRegisteredServers> servers_{};
     std::array<PeerRateEntry, 256> peerRates_{};
+    std::array<SeenRegistrationNonce, 256> seenRegistrationNonces_{};
+    std::size_t registrationNonceCursor_ = 0;
     std::array<std::byte, net::kMaxPacketBytes> txBuffer_{};
     std::array<uint8_t, 32> masterAuthKey_{};
     bool usingDevKey_ = false;

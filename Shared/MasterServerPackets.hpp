@@ -20,7 +20,7 @@
 namespace chornobyl::master {
 
 inline constexpr uint16_t kMasterProtocolMagic   = 0x4D53; // 'MS'
-inline constexpr uint16_t kMasterProtocolVersion = 2;
+inline constexpr uint16_t kMasterProtocolVersion = 3;
 inline constexpr uint16_t kDefaultMasterPort     = 17770;
 inline constexpr uint64_t kServerHeartbeatTimeoutMs = 10000; // 10s timeout
 inline constexpr uint64_t kServerRegistrationWindowMs = 60000; // Replay window
@@ -80,10 +80,11 @@ struct ServerRegisterReqPacket {
     net::MatchState   matchState     = net::MatchState::Lobby;
     float             avgTickMs      = 16.66f;
     std::array<char, 32> serverName{};
+    uint64_t          registrationNonce = 0; // Random per attempt; replay-cache key
     uint64_t          timestampUtcMs = 0;
-    std::array<uint8_t, 32> authDigest{}; // HMAC-SHA256 over name|port|zone|timestamp
+    std::array<uint8_t, 32> authDigest{}; // HMAC-SHA256 over the fields above
 };
-static_assert(sizeof(ServerRegisterReqPacket) == 84);
+static_assert(sizeof(ServerRegisterReqPacket) == 92);
 
 struct ServerRegisterRespPacket {
     uint8_t  success              = 0; // 1 = registered
@@ -211,6 +212,8 @@ template <typename TPayload>
 
 /// Signs every field the master copies into the listing, not just the identity,
 /// so replaying a sniffed registration cannot tamper with player counts/state.
+/// The random registration nonce is tracked by the master to reject replays
+/// from any source address within the freshness window.
 [[nodiscard]] constexpr std::array<uint8_t, 32> computeServerRegistrationProof(
     const std::array<char, 32>& serverName,
     uint16_t gamePort,
@@ -219,10 +222,11 @@ template <typename TPayload>
     uint16_t currentPlayers,
     net::MatchState matchState,
     float avgTickMs,
+    uint64_t registrationNonce,
     uint64_t timestampUtcMs,
     std::span<const uint8_t> authKey) noexcept
 {
-    std::array<uint8_t, 32 + 2 + 1 + 2 + 2 + 1 + 4 + 8> message{};
+    std::array<uint8_t, 32 + 2 + 1 + 2 + 2 + 1 + 4 + 8 + 8> message{};
     for (std::size_t i = 0; i < serverName.size(); ++i) {
         message[i] = static_cast<uint8_t>(static_cast<unsigned char>(serverName[i]));
     }
@@ -240,7 +244,8 @@ template <typename TPayload>
         message[40 + i] = static_cast<uint8_t>((avgTickBits >> (i * 8)) & 0xFFU);
     }
     for (std::size_t i = 0; i < 8; ++i) {
-        message[44 + i] = static_cast<uint8_t>((timestampUtcMs >> (i * 8)) & 0xFFU);
+        message[44 + i] = static_cast<uint8_t>((registrationNonce >> (i * 8)) & 0xFFU);
+        message[52 + i] = static_cast<uint8_t>((timestampUtcMs >> (i * 8)) & 0xFFU);
     }
     return chornobyl::crypto::hmacSha256(authKey, message);
 }

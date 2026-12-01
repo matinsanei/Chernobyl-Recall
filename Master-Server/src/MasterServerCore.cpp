@@ -171,9 +171,8 @@ void MasterServerCore::handleServerRegister(
     if (!req.has_value()) {
         return;
     }
-    // Fixed-size wire strings are not guaranteed NUL-terminated; terminate before
-    // any %s/log/HMAC use (otherwise a 32-byte name is a remote OOB read).
-    req->serverName.back() = '\0';
+    // Fixed-size wire strings are not NUL-terminated; all logging below uses
+    // bounded precision (%.32s), and the HMAC is verified over the raw bytes.
 
     ServerRegisterRespPacket resp{};
 
@@ -190,9 +189,15 @@ void MasterServerCore::handleServerRegister(
         const auto expectedProof = computeServerRegistrationProof(
             req->serverName, req->gamePort, req->zone,
             req->maxPlayers, req->currentPlayers, req->matchState, req->avgTickMs,
-            req->timestampUtcMs, masterAuthKey_);
+            req->registrationNonce, req->timestampUtcMs, masterAuthKey_);
         if (!chornobyl::crypto::constantTimeEqual(req->authDigest, expectedProof)) {
             std::fprintf(stderr, "[MasterServer] Registration from %.32s rejected: bad HMAC proof.\n",
+                         req->serverName.data());
+        } else if (req->registrationNonce == 0 ||
+                   registrationNonceReplayed(req->registrationNonce, nowMs)) {
+            // A sniffed registration replayed from any source address is rejected.
+            std::fprintf(stderr,
+                         "[MasterServer] Registration from %.32s rejected: replayed nonce.\n",
                          req->serverName.data());
         } else {
             char ipStr[16]{"127.0.0.1"};
@@ -265,6 +270,7 @@ void MasterServerCore::handleServerRegister(
                     resp.success              = 1;
                     resp.assignedServerId     = s.serverId;
                     resp.heartbeatIntervalSec = 2;
+                    rememberRegistrationNonce(req->registrationNonce, nowMs);
 
                     std::printf("[MasterServer] %s GameServer #%u ('%.32s') at %s:%u (Zone: %u, Players: %u/%u)\n",
                                 existing ? "Re-registered" : "Registered",
@@ -396,8 +402,8 @@ void MasterServerCore::handleClientMatchmake(
                 const float freshness = 1.0f - std::clamp(
                     static_cast<float>(ageMs) / static_cast<float>(kServerHeartbeatTimeoutMs), 0.0f, 1.0f);
                 const float tickPenalty = std::clamp(s.avgTickMs / 33.4f, 0.0f, 1.0f);
-                const float zoneBonus = (req->preferredZone != MapCropZone::Any) ? 0.5f : 0.0f;
-                const float score = fill * 2.0f + freshness * 0.75f - tickPenalty * 0.5f + zoneBonus;
+                // Preferred zone is a hard filter above, not a score bonus.
+                const float score = fill * 2.0f + freshness * 0.75f - tickPenalty * 0.5f;
 
                 if (score > bestScore) {
                     bestScore = score;
@@ -487,6 +493,27 @@ void MasterServerCore::forgetPeer(ENetPeer* peer) noexcept {
             return;
         }
     }
+}
+
+bool MasterServerCore::registrationNonceReplayed(uint64_t nonce, uint64_t nowMs) const noexcept {
+    if (nonce == 0) {
+        return true;
+    }
+    for (const auto& entry : seenRegistrationNonces_) {
+        if (entry.nonce == nonce && entry.seenMs != 0 && nowMs >= entry.seenMs &&
+            (nowMs - entry.seenMs) <= kServerRegistrationWindowMs) {
+            return true;
+        }
+    }
+    return false;
+}
+
+void MasterServerCore::rememberRegistrationNonce(uint64_t nonce, uint64_t nowMs) noexcept {
+    if (nonce == 0) {
+        return;
+    }
+    seenRegistrationNonces_[registrationNonceCursor_] = SeenRegistrationNonce{nonce, nowMs};
+    registrationNonceCursor_ = (registrationNonceCursor_ + 1) % seenRegistrationNonces_.size();
 }
 
 void MasterServerCore::pruneDeadServers(uint64_t nowUtcMs) noexcept {    for (auto& s : servers_) {
