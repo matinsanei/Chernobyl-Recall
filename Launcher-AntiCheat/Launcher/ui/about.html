@@ -1,0 +1,247 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>About Chornobyl: Recall</title>
+  <style>
+    :root {
+      --bg-black: #09090D;
+      --purple: #7303F7;
+      --white: #FFFFFF;
+      --text-main: #F4F4F6;
+      --text-muted: #A1A1AA;
+    }
+    
+    * {
+      margin: 0;
+      padding: 0;
+      box-sizing: border-box;
+    }
+    
+    body {
+      background: var(--bg-black);
+      color: var(--text-main);
+      font-family: 'Space Grotesk', system-ui, sans-serif;
+      height: 100vh;
+      overflow: hidden;
+    }
+    
+    .about-container {
+      display: flex;
+      flex-direction: column;
+      height: 100%;
+      padding: 24px;
+    }
+    
+    .about-header {
+      text-align: center;
+      margin-bottom: 24px;
+    }
+    
+    .logo {
+      height: 60px;
+      width: auto;
+      margin-bottom: 16px;
+      filter: drop-shadow(0 0 12px rgba(115, 3, 247, 0.48));
+    }
+    
+    .title {
+      font-family: 'Unbounded', sans-serif;
+      font-weight: 900;
+      font-size: 1.5rem;
+      letter-spacing: 0.08em;
+      color: var(--white);
+      margin-bottom: 8px;
+    }
+    
+    .subtitle {
+      font-family: 'Rogenz', 'Space Grotesk', sans-serif;
+      font-size: 1.1rem;
+      letter-spacing: 0.06em;
+      color: var(--purple);
+    }
+    
+    .about-content {
+      flex: 1;
+      overflow-y: auto;
+      padding-right: 8px;
+    }
+    
+    .about-content::-webkit-scrollbar {
+      width: 4px;
+    }
+    
+    .about-content::-webkit-scrollbar-track {
+      background: rgba(255, 255, 255, 0.04);
+      border-radius: 2px;
+    }
+    
+    .about-content::-webkit-scrollbar-thumb {
+      background: rgba(115, 3, 247, 0.4);
+      border-radius: 2px;
+    }
+    
+    .section {
+      margin-bottom: 20px;
+    }
+    
+    .section h3 {
+      font-family: 'Space Grotesk', sans-serif;
+      font-weight: 700;
+      font-size: 0.9rem;
+      color: var(--white);
+      margin-bottom: 8px;
+      text-transform: uppercase;
+      letter-spacing: 0.04em;
+    }
+    
+    .section p {
+      font-size: 0.85rem;
+      line-height: 1.5;
+      color: var(--text-muted);
+    }
+    
+    .info-grid {
+      display: grid;
+      grid-template-columns: auto 1fr;
+      gap: 8px 16px;
+      font-size: 0.85rem;
+    }
+    
+    .info-label {
+      color: var(--text-muted);
+      font-weight: 500;
+    }
+    
+    .info-value {
+      color: var(--text-main);
+      font-weight: 600;
+    }
+    
+    .links {
+      display: flex;
+      gap: 12px;
+      margin-top: 16px;
+    }
+    
+    .link {
+      color: var(--purple);
+      text-decoration: none;
+      font-size: 0.85rem;
+      font-weight: 600;
+      transition: opacity 0.2s ease;
+    }
+    
+    .link:hover {
+      opacity: 0.8;
+    }
+    
+    .about-footer {
+      text-align: center;
+      padding-top: 20px;
+      border-top: 1px solid rgba(255, 255, 255, 0.1);
+      margin-top: 20px;
+    }
+    
+    .version {
+      font-family: 'Space Grotesk', monospace;
+      font-size: 0.75rem;
+      color: var(--text-muted);
+      letter-spacing: 0.04em;
+    }
+    
+    .close-btn {
+      position: absolute;
+      top: 12px;
+      right: 12px;
+      background: rgba(255, 255, 255, 0.05);
+      border: 1px solid rgba(255, 255, 255, 0.12);
+      color: var(--white);
+      width: 32px;
+      height: 32px;
+      border-radius: 1px;
+      cursor: pointer;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      font-size: 0.9rem;
+      transition: all 0.2s ease;
+    }
+    
+    .close-btn:hover {
+      background: rgba(115, 3, 247, 0.15);
+      border-color: var(--purple);
+    }
+  </style>
+</head>
+<body>
+  <button class="close-btn" onclick="window.close()">✕</button>
+  
+  <div class="about-container">
+    <div class="about-header">
+      <img src="assets/logo.png" alt="Chornobyl: Recall Logo" class="logo" />
+      <div class="title">CHERNOBYL: RECALL</div>
+      <div class="subtitle">OPEN-SOURCE BATTLE ROYALE MOD</div>
+    </div>
+    
+    <div class="about-content">
+      <div class="section">
+        <h3>ABOUT THE PROJECT</h3>
+        <p>
+          Chornobyl: Recall is an open-source Battle Royale modification for S.T.A.L.K.E.R. 2: Heart of Chornobyl. 
+          Built on Unreal Engine 5.5.4, it transforms the atmospheric world of The Zone into a competitive 
+          100-player survival experience with authentic STALKER mechanics.
+        </p>
+      </div>
+      
+      <div class="section">
+        <h3>TECHNICAL INFORMATION</h3>
+        <div class="info-grid">
+          <div class="info-label">Engine:</div>
+          <div class="info-value">Unreal Engine 5.5.4</div>
+          
+          <div class="info-label">Mod Type:</div>
+          <div class="info-value">Client-Server Battle Royale</div>
+          
+          <div class="info-label">Network:</div>
+          <div class="info-value">ENet UDP, 60Hz Tick Rate</div>
+          
+          <div class="info-label">Architecture:</div>
+          <div class="info-value">UE4SS + Custom C++20 Core</div>
+          
+          <div class="info-label">Players:</div>
+          <div class="info-value">Up to 100 per match</div>
+        </div>
+      </div>
+      
+      <div class="section">
+        <h3>FEATURES</h3>
+        <p>
+          • 60Hz authoritative server with lag compensation<br>
+          • Zone-based loot economy with artifact hunting<br>
+          • Emission survival mechanics and anomaly fields<br>
+          • Advanced anti-cheat with kernel integration<br>
+          • UE4SS-powered modding framework<br>
+          • Dedicated server support with mod tools
+        </p>
+      </div>
+      
+      <div class="section">
+        <h3>LINKS</h3>
+        <div class="links">
+          <a href="https://github.com/Chornobyl-Recall" class="link" target="_blank">GitHub</a>
+          <a href="https://discord.gg/chornobylrecall" class="link" target="_blank">Discord</a>
+          <a href="https://chornobylrecall.com" class="link" target="_blank">Website</a>
+          <a href="https://docs.chornobylrecall.com" class="link" target="_blank">Documentation</a>
+        </div>
+      </div>
+    </div>
+    
+    <div class="about-footer">
+      <div class="version">Launcher v0.1.0.60HZ // ALPHA PREVIEW</div>
+      <div class="version">© 2026 Chornobyl: Recall Team. All rights reserved.</div>
+    </div>
+  </div>
+</body>
+</html>
