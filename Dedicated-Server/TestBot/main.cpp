@@ -14,6 +14,7 @@
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
+#include <memory>
 #include <thread>
 #include <vector>
 
@@ -114,7 +115,8 @@ void sendAuthResponse(
 // Standalone BVH wall-occlusion unit test (no server needed)
 // ---------------------------------------------------------------------------
 [[nodiscard]] bool runWallOcclusionTest() noexcept {
-    SpatialWorld world;
+    auto worldPtr = std::make_unique<SpatialWorld>();
+    SpatialWorld& world = *worldPtr;
     world.generateTestArena();
 
     if (!world.isLoaded()) {
@@ -359,6 +361,43 @@ void sendAuthResponse(
     return true;
 }
 
+[[nodiscard]] bool runBVHBenchmark() noexcept {
+    auto worldPtr = std::make_unique<SpatialWorld>();
+    SpatialWorld& world = *worldPtr;
+    world.generatePripyatBenchmarkMesh(20000);
+
+    if (!world.isLoaded() || world.triangleCount() < 20000) {
+        std::fprintf(stderr, "[BVHBench] FAIL: Pripyat mesh has %u tris (< 20000).\n", world.triangleCount());
+        return false;
+    }
+
+    constexpr uint32_t kNumRays = 10000;
+    uint32_t hitCount = 0;
+
+    const auto start = std::chrono::steady_clock::now();
+    for (uint32_t i = 0; i < kNumRays; ++i) {
+        const float angle = static_cast<float>(i) * 0.0174532925f;
+        const float ox = -20000.0f + static_cast<float>((i % 200) * 200);
+        const float oy = -20000.0f + static_cast<float>(((i / 200) % 50) * 800);
+        const collision::Vec3f origin{ox, oy, 200.0f};
+        const collision::Vec3f dir{std::cos(angle), std::sin(angle), -0.02f};
+        if (const auto hit = world.raycastWorld(origin, dir, 50000.0f)) {
+            if (hit->hit != 0) {
+                ++hitCount;
+            }
+        }
+    }
+    const auto end = std::chrono::steady_clock::now();
+    const double totalMs = std::chrono::duration<double, std::milli>(end - start).count();
+    const double usPerRay = (totalMs * 1000.0) / static_cast<double>(kNumRays);
+
+    const bool ok = (totalMs < 50.0) && (hitCount > 0);
+    std::printf("[BVHBench] %u tris, %u BVH nodes | %u rays in %.2f ms (%.2f us/ray, hits=%u): %s\n",
+                world.triangleCount(), world.bvhNodeCount(), kNumRays,
+                totalMs, usPerRay, hitCount, ok ? "PASS" : "FAIL");
+    return ok;
+}
+
 } // namespace
 
 int main(int argc, char** argv) {
@@ -386,6 +425,10 @@ int main(int argc, char** argv) {
     }
     if (!runLagCompensatorTest()) {
         std::fprintf(stderr, "[TestBot] Lag-compensation unit tests FAILED.\n");
+        return 1;
+    }
+    if (!runBVHBenchmark()) {
+        std::fprintf(stderr, "[TestBot] BVH 10,000-ray benchmark FAILED.\n");
         return 1;
     }
 

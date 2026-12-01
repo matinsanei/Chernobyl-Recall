@@ -160,6 +160,42 @@ void SpatialWorld::generateTestArena() noexcept {
 }
 
 // ---------------------------------------------------------------------------
+// generatePripyatBenchmarkMesh (20,000+ triangles across multi-block grid)
+// ---------------------------------------------------------------------------
+void SpatialWorld::generatePripyatBenchmarkMesh(uint32_t targetTriangles) noexcept {
+    vtxCount_ = 0;
+    triCount_ = 0;
+    bvhCount_ = 0;
+
+    // Ground slab
+    addBox({-50000.0f, -50000.0f, -100.0f},
+           { 50000.0f,  50000.0f,    0.0f}, Surface_Terrain);
+
+    // Each box adds 12 triangles; build a dense city grid of apartment blocks & cover
+    const uint32_t boxesNeeded = (targetTriangles + 11) / 12;
+    const uint32_t gridSide    = 42; // 42 x 42 = 1764 boxes -> 21,168 triangles
+    const float    spacing     = 2200.0f;
+
+    uint32_t built = 0;
+    for (uint32_t gx = 0; gx < gridSide && built < boxesNeeded; ++gx) {
+        for (uint32_t gy = 0; gy < gridSide && built < boxesNeeded; ++gy) {
+            const float bx = -45000.0f + static_cast<float>(gx) * spacing;
+            const float by = -45000.0f + static_cast<float>(gy) * spacing;
+            const float h  = 400.0f + static_cast<float>((gx * 7 + gy * 13) % 2000);
+            addBox({bx, by, 0.0f}, {bx + 1200.0f, by + 1200.0f, h}, Surface_Concrete);
+            ++built;
+        }
+    }
+
+    cropBounds_.activeSector      = { {-50000.f, -50000.f, -100.f}, {50000.f, 50000.f, 10000.f} };
+    cropBounds_.safeZoneCenter    = {0.0f, 0.0f, 0.0f};
+    cropBounds_.killBorderWidthCm = 2000.0f;
+
+    buildBVH();
+    loaded_ = (triCount_ > 0 && bvhCount_ > 0);
+}
+
+// ---------------------------------------------------------------------------
 // BVH builder (runs once at load time — O(N log N) SAH sweep)
 // ---------------------------------------------------------------------------
 AABB SpatialWorld::computeAABBForTris(const uint32_t* triIndices, uint32_t count) const noexcept {

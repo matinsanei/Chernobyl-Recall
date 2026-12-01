@@ -7,6 +7,7 @@
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
+#include <memory>
 #include <thread>
 
 namespace {
@@ -43,7 +44,8 @@ int main(int argc, char** argv) {
     chornobyl::server::ServerConfig config{};
     parseArgs(argc, argv, config);
 
-    chornobyl::server::ServerCore server(config);
+    auto serverPtr = std::make_unique<chornobyl::server::ServerCore>(config);
+    chornobyl::server::ServerCore& server = *serverPtr;
     if (!server.initialize()) {
         return 1;
     }

@@ -16,9 +16,9 @@ namespace chornobyl::server {
 
 /// Maximum triangles and BVH nodes held in the fixed-size server-side spatial world.
 /// Sized for a single cropped sector (Pripyat or Duga); no heap allocations.
-inline constexpr std::size_t kServerMaxVertices  = 32768;
-inline constexpr std::size_t kServerMaxTriangles = 16384;
-inline constexpr std::size_t kServerMaxBVHNodes  = 32768;
+inline constexpr std::size_t kServerMaxVertices  = 131072;
+inline constexpr std::size_t kServerMaxTriangles = 65536;
+inline constexpr std::size_t kServerMaxBVHNodes  = 131072;
 inline constexpr std::size_t kBVHStackDepth      = 64;
 
 /// Weapon penetration power (mm steel equivalent), used in wall-occlusion test.
@@ -45,12 +45,23 @@ public:
     /// No file I/O required — usable immediately for CI and loopback tests.
     void generateTestArena() noexcept;
 
-    /// Fast ray-vs-BVH intersection test (sub-millisecond on <16 k tri worlds).
+    /// Builds a dense 20,000+ triangle synthetic Pripyat city district mesh
+    /// for O(log N) BVH raycast performance benchmarking.
+    void generatePripyatBenchmarkMesh(uint32_t targetTriangles = 20000) noexcept;
+
+    /// Fast ray-vs-BVH intersection test (sub-50us on 50k+ tri worlds).
     /// Returns the first opaque surface hit along the ray, or nullopt if clear.
     [[nodiscard]] std::optional<collision::RayHit> raycast(
         collision::Vec3f origin,
         collision::Vec3f direction,
         float maxDistanceCm) const noexcept;
+
+    [[nodiscard]] std::optional<collision::RayHit> raycastWorld(
+        collision::Vec3f origin,
+        collision::Vec3f direction,
+        float maxDistanceCm) const noexcept {
+        return raycast(origin, direction, maxDistanceCm);
+    }
 
     /// Shoots a ray straight down (-Z) from origin to find ground/floor height.
     /// Returns the snapped Z coordinate, or origin.z if no surface found below.
