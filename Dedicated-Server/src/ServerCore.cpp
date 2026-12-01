@@ -148,7 +148,8 @@ bool ServerCore::initialize() {
 
     // Clamp caller-provided QoS tuning into safe compile-time bounds.
     config_.maxSnapshotEntriesPerBatch = static_cast<uint16_t>(
-        std::min<uint32_t>(config_.maxSnapshotEntriesPerBatch, net::kSnapshotBatchMaxEntries));
+        std::min<uint32_t>(config_.maxSnapshotEntriesPerBatch,
+                           static_cast<uint32_t>(net::kSnapshotBatchMaxEntries)));
     config_.pendingAuthCapacity = std::min<uint32_t>(
         config_.pendingAuthCapacity, static_cast<uint32_t>(pendingAuths_.size()));
 
