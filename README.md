@@ -1,4 +1,12 @@
-# Chornobyl: Recall
+<p align="center">
+  <img src="Launcher-AntiCheat/Launcher/ui/assets/wallpaper.jpg" alt="Chornobyl: Recall — Hardcore Snowy Battle Royale" width="100%" />
+</p>
+
+<p align="center">
+  <img src="Launcher-AntiCheat/Launcher/ui/assets/logo.png" alt="Chornobyl: Recall Logo" width="120" />
+</p>
+
+<h1 align="center">Chornobyl: Recall</h1>
 
 **Chornobyl: Recall** is an open-source, hardcore, snowy Battle Royale modification built on top of **S.T.A.L.K.E.R. 2: Heart of Chornobyl** (Unreal Engine 5.5.4).
 
