@@ -10,6 +10,17 @@
   let selectedIp = '127.0.0.1';
   let cachedServers = [];
 
+  // Background Slideshow (4 clean wallpapers, 8s interval with 1.8s crossfade)
+  const slides = Array.from(document.querySelectorAll('.bg-slide'));
+  if (slides.length > 1) {
+    let slideIdx = 0;
+    setInterval(() => {
+      slides[slideIdx].classList.remove('active');
+      slideIdx = (slideIdx + 1) % slides.length;
+      slides[slideIdx].classList.add('active');
+    }, 8000);
+  }
+
   // Subtle <1% CPU falling snow particles
   const canvas = document.getElementById('snow-canvas');
   const ctx = canvas.getContext('2d');

@@ -31,15 +31,37 @@ body {
 
 .tabular { font-variant-numeric: tabular-nums; font-family: 'Space Grotesk', monospace; }
 
-/* Full-bleed Atmospheric Backdrop */
+/* Full-bleed Atmospheric Slideshow Backdrop */
 .backdrop {
   position: fixed;
   inset: 0;
+  background: var(--bg-black);
+  z-index: 0;
+  overflow: hidden;
+}
+
+.bg-slide {
+  position: absolute;
+  inset: 0;
+  background-position: center center;
+  background-size: cover;
+  background-repeat: no-repeat;
+  opacity: 0;
+  transform: scale(1.0);
+  transition: opacity 1.8s ease-in-out, transform 9s ease-out;
+}
+
+.bg-slide.active {
+  opacity: 1;
+  transform: scale(1.05);
+}
+
+.bg-vignette {
+  position: absolute;
+  inset: 0;
   background:
     linear-gradient(90deg, rgba(9, 9, 13, 0.86) 0%, rgba(9, 9, 13, 0.25) 45%, rgba(9, 9, 13, 0.78) 100%),
-    linear-gradient(180deg, rgba(9, 9, 13, 0.50) 0%, rgba(9, 9, 13, 0.12) 50%, rgba(9, 9, 13, 0.88) 100%),
-    url('assets/wallpaper.jpg') center center / cover no-repeat;
-  z-index: 0;
+    linear-gradient(180deg, rgba(9, 9, 13, 0.50) 0%, rgba(9, 9, 13, 0.12) 50%, rgba(9, 9, 13, 0.88) 100%);
 }
 
 .horizon-silhouette {
