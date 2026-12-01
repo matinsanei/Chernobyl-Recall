@@ -150,18 +150,20 @@ struct MapCropBounds {
 static_assert(sizeof(MapCropBounds) == 40);
 
 /// .chcol file header. Followed by vertex, triangle, and BVH arrays.
-/// Size = 4+2+2+4+4+4+4 + sizeof(MapCropBounds) = 24 + 40 = 64 bytes.
+/// Size = 4+2+2+4+4+4+4+4 + sizeof(MapCropBounds) = 28 + 40 = 68 bytes.
 struct ChColFileHeader {
-    uint32_t magic        = kChColMagic;
-    uint16_t version      = kChColVersion;
-    uint16_t flags        = 0;
-    uint32_t vertexCount  = 0;
-    uint32_t triangleCount = 0;
-    uint32_t bvhNodeCount = 0;
-    uint32_t bvhRootIndex = 0;
+    uint32_t magic           = kChColMagic;
+    uint16_t version         = kChColVersion;
+    uint16_t flags           = 0;
+    uint32_t vertexCount     = 0;
+    uint32_t triangleCount   = 0;
+    uint32_t bvhNodeCount    = 0;
+    uint32_t bvhRootIndex    = 0;
+    uint32_t payloadChecksum = 0; // FNV-1a checksum over vertices + triangles + bvhNodes
     MapCropBounds cropBounds{};
 };
-static_assert(sizeof(ChColFileHeader) == 64);
+static_assert(sizeof(ChColFileHeader) == 68);
+static_assert(alignof(ChColFileHeader) == 1);
 
 /// Raycast result (hit query output).
 /// Layout with #pragma pack(1): uint8_t(1)+float(4)+Vec3f(12)+Vec3f(12)+uint32_t(4)+uint8_t(1) = 34 bytes.
@@ -191,6 +193,92 @@ static_assert(std::is_trivially_copyable_v<RayHit>);
 //   [BVHNode bvhNodes[header.bvhNodeCount]]        32 * N bytes
 // ---------------------------------------------------------------------------
 
+enum class ChColValidationStatus : uint8_t {
+    Valid                = 0,
+    BufferTooSmall       = 1,
+    InvalidMagic         = 2,
+    UnsupportedVersion   = 3,
+    CountsOutOfBounds    = 4,
+    TruncatedPayload     = 5,
+    ChecksumMismatch     = 6,
+    InvalidTriangleIndex = 7,
+    InvalidBVHNode       = 8,
+};
+
+/// Computes deterministic FNV-1a 32-bit checksum over raw payload bytes.
+[[nodiscard]] inline uint32_t computeChColPayloadChecksum(std::span<const std::byte> payloadBytes) noexcept {
+    uint32_t h = 2166136261U;
+    for (const std::byte b : payloadBytes) {
+        h ^= static_cast<uint8_t>(b);
+        h *= 16777619U;
+    }
+    return h;
+}
+
+/// Strict validator for memory-mapped .chcol collision files (zero heap allocations).
+[[nodiscard]] inline ChColValidationStatus validateChColBuffer(
+    std::span<const std::byte> data,
+    uint32_t maxVertices  = kMaxVertices,
+    uint32_t maxTriangles = kMaxTriangles,
+    uint32_t maxBVHNodes  = kMaxBVHNodes) noexcept
+{
+    if (data.size() < sizeof(ChColFileHeader)) {
+        return ChColValidationStatus::BufferTooSmall;
+    }
+
+    ChColFileHeader header{};
+    std::memcpy(&header, data.data(), sizeof(ChColFileHeader));
+
+    if (header.magic != kChColMagic) {
+        return ChColValidationStatus::InvalidMagic;
+    }
+    if (header.version != kChColVersion) {
+        return ChColValidationStatus::UnsupportedVersion;
+    }
+    if (header.vertexCount == 0 || header.vertexCount > maxVertices ||
+        header.triangleCount == 0 || header.triangleCount > maxTriangles ||
+        header.bvhNodeCount > maxBVHNodes)
+    {
+        return ChColValidationStatus::CountsOutOfBounds;
+    }
+    if (header.bvhNodeCount > 0 && header.bvhRootIndex >= header.bvhNodeCount) {
+        return ChColValidationStatus::InvalidBVHNode;
+    }
+
+    const uint64_t payloadSize64 =
+        static_cast<uint64_t>(header.vertexCount)   * sizeof(Vec3f) +
+        static_cast<uint64_t>(header.triangleCount) * sizeof(ColTriangle) +
+        static_cast<uint64_t>(header.bvhNodeCount)  * sizeof(BVHNode);
+    const uint64_t expectedSize64 = sizeof(ChColFileHeader) + payloadSize64;
+
+    if (data.size() < expectedSize64) {
+        return ChColValidationStatus::TruncatedPayload;
+    }
+
+    if (header.payloadChecksum != 0) {
+        const std::span<const std::byte> payloadSpan(
+            data.data() + sizeof(ChColFileHeader),
+            static_cast<std::size_t>(payloadSize64)
+        );
+        if (computeChColPayloadChecksum(payloadSpan) != header.payloadChecksum) {
+            return ChColValidationStatus::ChecksumMismatch;
+        }
+    }
+
+    // Verify all triangle vertex indices are within [0, vertexCount)
+    const std::size_t triOffset =
+        sizeof(ChColFileHeader) + static_cast<std::size_t>(header.vertexCount) * sizeof(Vec3f);
+    for (uint32_t i = 0; i < header.triangleCount; ++i) {
+        ColTriangle tri{};
+        std::memcpy(&tri, data.data() + triOffset + static_cast<std::size_t>(i) * sizeof(ColTriangle), sizeof(ColTriangle));
+        if (tri.v0 >= header.vertexCount || tri.v1 >= header.vertexCount || tri.v2 >= header.vertexCount) {
+            return ChColValidationStatus::InvalidTriangleIndex;
+        }
+    }
+
+    return ChColValidationStatus::Valid;
+}
+
 /// Writes a .chcol file into caller-supplied buffer. Returns bytes written, 0 on failure.
 [[nodiscard]] inline std::size_t serializeChCol(
     std::span<std::byte> outBuf,
@@ -199,24 +287,30 @@ static_assert(std::is_trivially_copyable_v<RayHit>);
     std::span<const ColTriangle> triangles,
     std::span<const BVHNode> bvhNodes) noexcept
 {
-    const std::size_t totalSize =
-        sizeof(ChColFileHeader) +
+    const std::size_t payloadSize =
         vertices.size()  * sizeof(Vec3f) +
         triangles.size() * sizeof(ColTriangle) +
         bvhNodes.size()  * sizeof(BVHNode);
+    const std::size_t totalSize = sizeof(ChColFileHeader) + payloadSize;
 
     if (outBuf.size() < totalSize) {
         return 0;
     }
 
-    std::size_t offset = 0;
-    std::memcpy(outBuf.data() + offset, &header, sizeof(ChColFileHeader));
-    offset += sizeof(ChColFileHeader);
+    std::size_t offset = sizeof(ChColFileHeader);
     std::memcpy(outBuf.data() + offset, vertices.data(), vertices.size() * sizeof(Vec3f));
     offset += vertices.size() * sizeof(Vec3f);
     std::memcpy(outBuf.data() + offset, triangles.data(), triangles.size() * sizeof(ColTriangle));
     offset += triangles.size() * sizeof(ColTriangle);
-    std::memcpy(outBuf.data() + offset, bvhNodes.data(), bvhNodes.size() * sizeof(BVHNode));
+    if (!bvhNodes.empty()) {
+        std::memcpy(outBuf.data() + offset, bvhNodes.data(), bvhNodes.size() * sizeof(BVHNode));
+    }
+
+    ChColFileHeader finalHeader = header;
+    finalHeader.payloadChecksum = computeChColPayloadChecksum(
+        std::span<const std::byte>(outBuf.data() + sizeof(ChColFileHeader), payloadSize)
+    );
+    std::memcpy(outBuf.data(), &finalHeader, sizeof(ChColFileHeader));
     return totalSize;
 }
 

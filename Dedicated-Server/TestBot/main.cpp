@@ -1,11 +1,13 @@
 #include "LagCompensator.hpp"
 #include "MasterServerPackets.hpp"
 #include "NetworkPackets.hpp"
+#include "ServerCore.hpp"
 #include "SpatialWorld.hpp"
 #include "WorldCollision.hpp"
 
 #include <enet/enet.h>
 
+#include <algorithm>
 #include <array>
 #include <chrono>
 #include <cmath>
@@ -66,6 +68,7 @@ void sendHello(BotClient& bot, std::array<std::byte, kMaxPacketBytes>& txBuf) no
 
     C2S_HelloPacket hello{};
     hello.protocolVersion       = kProtocolVersion;
+    hello.protocolBuildHash     = kProtocolBuildHash;
     hello.clientBuildId         = 1;
     hello.launchTimestampMs     = nowMs;
     hello.moduleIntegrityDigest = bot.moduleDigest;
@@ -243,6 +246,7 @@ void sendAuthResponse(
     const uint64_t nowMs = currentUtcMs();
     const uint64_t nonce = 0x999911ULL;
     master::ClientMatchmakeReqPacket req{};
+    req.protocolBuildHash  = kProtocolBuildHash;
     req.clientBuildId      = 1;
     req.timestampUtcMs     = nowMs;
     req.sessionNonce       = nonce;
@@ -398,6 +402,39 @@ void sendAuthResponse(
     return ok;
 }
 
+[[nodiscard]] bool runServerTickBenchmark(uint32_t benchmarkTicks) noexcept {
+    ServerConfig cfg{};
+    cfg.port       = 17990;
+    cfg.tickRateHz = 60;
+    auto server = std::make_unique<ServerCore>(cfg);
+    if (!server->initialize()) {
+        std::fprintf(stderr, "[TickBench] Failed to initialize in-process ServerCore.\n");
+        return false;
+    }
+
+    std::vector<double> tickTimesMs;
+    tickTimesMs.reserve(benchmarkTicks);
+
+    for (uint32_t t = 0; t < benchmarkTicks; ++t) {
+        const auto t0 = std::chrono::steady_clock::now();
+        server->tick(1.0f / 60.0f);
+        const auto t1 = std::chrono::steady_clock::now();
+        tickTimesMs.push_back(std::chrono::duration<double, std::milli>(t1 - t0).count());
+    }
+
+    std::sort(tickTimesMs.begin(), tickTimesMs.end());
+    const double p50 = tickTimesMs[(tickTimesMs.size() * 50) / 100];
+    const double p95 = tickTimesMs[(tickTimesMs.size() * 95) / 100];
+    const double p99 = tickTimesMs[(tickTimesMs.size() * 99) / 100];
+
+    const bool ok = (p99 < 16.6);
+    std::printf("[TickBench] %u ticks | p50=%.4fms | p95=%.4fms | p99=%.4fms (budget < 16.6ms): %s\n",
+                benchmarkTicks, p50, p95, p99, ok ? "PASS" : "FAIL");
+
+    server->shutdown();
+    return ok;
+}
+
 } // namespace
 
 int main(int argc, char** argv) {
@@ -405,9 +442,10 @@ int main(int argc, char** argv) {
     char        discoveredIp[64]{};
     const char* masterHost = nullptr;
     uint16_t    port    = 7777;
-    std::size_t numBots = 50;
-    int         runSec  = 10;
-    bool        wallTestOnly = false;
+    std::size_t numBots        = 50;
+    int         runSec         = 10;
+    bool        wallTestOnly   = false;
+    uint32_t    benchmarkTicks = 0;
 
     for (int i = 1; i < argc; ++i) {
         if (std::strcmp(argv[i], "--host") == 0 && i + 1 < argc)        hostIp  = argv[++i];
@@ -416,6 +454,11 @@ int main(int argc, char** argv) {
         else if (std::strcmp(argv[i], "--duration") == 0 && i + 1 < argc) runSec = std::atoi(argv[++i]);
         else if (std::strcmp(argv[i], "--wall-test") == 0)              wallTestOnly = true;
         else if (std::strcmp(argv[i], "--master-host") == 0 && i + 1 < argc) masterHost = argv[++i];
+        else if (std::strcmp(argv[i], "--benchmark-ticks") == 0 && i + 1 < argc) benchmarkTicks = static_cast<uint32_t>(std::atoi(argv[++i]));
+    }
+
+    if (benchmarkTicks > 0) {
+        return runServerTickBenchmark(benchmarkTicks) ? 0 : 1;
     }
 
     // Always run offline wall-occlusion & lag-compensation unit tests first

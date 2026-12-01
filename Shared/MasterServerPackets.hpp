@@ -108,14 +108,16 @@ static_assert(sizeof(ServerHeartbeatRespPacket) == 2);
 // ---------------------------------------------------------------------------
 
 struct ClientMatchmakeReqPacket {
-    uint32_t                clientBuildId  = 1;
-    uint64_t                timestampUtcMs = 0;
-    uint64_t                sessionNonce   = 0;
+    uint32_t                protocolBuildHash = net::kProtocolBuildHash;
+    uint32_t                clientBuildId     = 1;
+    uint64_t                timestampUtcMs    = 0;
+    uint64_t                sessionNonce      = 0;
     std::array<uint8_t, 32> dynamicSessionHash{};
-    MapCropZone             preferredZone  = MapCropZone::Any;
+    MapCropZone             preferredZone     = MapCropZone::Any;
     std::array<char, 24>    playerCallsign{};
 };
-static_assert(sizeof(ClientMatchmakeReqPacket) == 77);
+static_assert(sizeof(ClientMatchmakeReqPacket) == 81);
+static_assert(alignof(ClientMatchmakeReqPacket) == 1);
 
 struct ClientMatchmakeRespPacket {
     MatchmakeStatus      status              = MatchmakeStatus::NoServersAvailable;

@@ -248,6 +248,9 @@ void MasterServerCore::handleClientMatchmake(
 
     ClientMatchmakeRespPacket resp{};
 
+    if (req->protocolBuildHash != net::kProtocolBuildHash) {
+        resp.status = MatchmakeStatus::RejectedAuth;
+    } else {
     // Cryptographic Session Verification
     const uint64_t nowUtc = currentUtcMs();
     const int64_t timeDelta = static_cast<int64_t>(nowUtc) - static_cast<int64_t>(req->timestampUtcMs);
@@ -303,6 +306,7 @@ void MasterServerCore::handleClientMatchmake(
                             req->playerCallsign.data());
             }
         }
+    }
     }
 
     const std::size_t bytes = serializeMasterPacket(

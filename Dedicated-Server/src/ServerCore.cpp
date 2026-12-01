@@ -334,7 +334,7 @@ void ServerCore::handleHello(
     const net::C2S_HelloPacket& req = *payloadOpt;
     const uint64_t nowMs = currentUtcMs();
 
-    if (req.protocolVersion != net::kProtocolVersion) {
+    if (req.protocolVersion != net::kProtocolVersion || req.protocolBuildHash != net::kProtocolBuildHash) {
         net::S2C_HandshakeAckPacket ack{};
         ack.status = net::HandshakeStatus::RejectedVersion;
         sendPacket(peer, net::PacketType::S2C_HandshakeAck, net::NetworkChannel::Control, ack);
@@ -549,6 +549,10 @@ void ServerCore::handlePlayerInput(
     }
     const net::C2S_PlayerInputPacket& input = *payloadOpt;
 
+    if (!net::isFiniteVec3f(input.position)) {
+        return;
+    }
+
     if (input.inputSequence <= player.lastInputSeq && player.lastInputSeq != 0) {
         return;
     }
@@ -613,6 +617,9 @@ void ServerCore::handleWeaponFire(
         return;
     }
     const net::C2S_WeaponFirePacket& shot = *payloadOpt;
+    if (!net::isFiniteVec3f(shot.muzzleOrigin) || !net::isFiniteVec3f(shot.aimDirection)) {
+        return;
+    }
     const uint64_t nowMs = currentUtcMs();
 
     // Weapon penetration power by weapon ID range (TODO: extend via loadout table)

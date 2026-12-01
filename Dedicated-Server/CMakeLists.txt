@@ -68,6 +68,9 @@ set_target_properties(ChornobylServer PROPERTIES
 # ------------------------------------------------------------------------------
 add_executable(ChornobylTestBot
     "${CMAKE_CURRENT_SOURCE_DIR}/TestBot/main.cpp"
+    "${CMAKE_CURRENT_SOURCE_DIR}/src/ServerCore.cpp"
+    "${CMAKE_CURRENT_SOURCE_DIR}/src/LootManager.cpp"
+    "${CMAKE_CURRENT_SOURCE_DIR}/src/LootManagerSnap.cpp"
     "${CMAKE_CURRENT_SOURCE_DIR}/src/SpatialWorld.cpp"
     "${CMAKE_CURRENT_SOURCE_DIR}/src/LagCompensator.cpp"
 )

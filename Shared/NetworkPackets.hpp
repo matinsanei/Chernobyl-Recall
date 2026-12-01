@@ -3,6 +3,7 @@
 #include "GameTypes.hpp"
 
 #include <array>
+#include <cmath>
 #include <cstddef>
 #include <cstdint>
 #include <cstring>
@@ -230,19 +231,22 @@ static_assert(sizeof(PacketHeader) == 20);
 // -----------------------------------------------------------------------------
 
 struct C2S_HelloPacket {
-    uint32_t                protocolVersion = kProtocolVersion;
-    uint32_t                clientBuildId   = 1;
+    uint32_t                protocolVersion   = kProtocolVersion;
+    uint32_t                protocolBuildHash = 0; // Must match kProtocolBuildHash
+    uint32_t                clientBuildId     = 1;
     uint64_t                launchTimestampMs = 0;
     std::array<uint8_t, 32> moduleIntegrityDigest{};
     std::array<char, 24>    playerCallsign{};
 };
-static_assert(sizeof(C2S_HelloPacket) == 72);
+static_assert(sizeof(C2S_HelloPacket) == 76);
+static_assert(alignof(C2S_HelloPacket) == 1);
 
 struct S2C_AuthChallengePacket {
     std::array<uint8_t, 16> challengeNonce{}; // 128-bit CSPRNG server challenge
     uint64_t                serverTimestampMs = 0;
 };
 static_assert(sizeof(S2C_AuthChallengePacket) == 24);
+static_assert(alignof(S2C_AuthChallengePacket) == 1);
 
 struct C2S_AuthResponsePacket {
     std::array<uint8_t, 16> challengeNonce{};
@@ -250,6 +254,7 @@ struct C2S_AuthResponsePacket {
     std::array<uint8_t, 32> responseSignature{};
 };
 static_assert(sizeof(C2S_AuthResponsePacket) == 56);
+static_assert(alignof(C2S_AuthResponsePacket) == 1);
 
 struct C2S_HandshakePacket {
     uint32_t clientBuildId  = 0;
@@ -440,6 +445,46 @@ static_assert(sizeof(S2C_AntiCampEventPacket) == 24);
 
 template <typename T>
 concept WirePacket = std::is_trivially_copyable_v<T> && std::is_standard_layout_v<T>;
+
+/// Compile-time FNV-1a protocol build hash over magic, version, and core wire packet sizes.
+/// Any mismatched struct layout or protocol version across Client/Server/Master is rejected immediately.
+[[nodiscard]] consteval uint32_t computeProtocolBuildHash() noexcept {
+    constexpr uint32_t kFnvOffset = 2166136261U;
+    constexpr uint32_t kFnvPrime  = 16777619U;
+    uint32_t h = kFnvOffset;
+    auto mix = [&](uint32_t v) noexcept {
+        for (int i = 0; i < 4; ++i) {
+            h ^= static_cast<uint8_t>((v >> (i * 8)) & 0xFFU);
+            h *= kFnvPrime;
+        }
+    };
+    mix(kProtocolMagic);
+    mix(kProtocolVersion);
+    mix(static_cast<uint32_t>(sizeof(PacketHeader)));
+    mix(static_cast<uint32_t>(sizeof(C2S_HelloPacket)));
+    mix(static_cast<uint32_t>(sizeof(S2C_AuthChallengePacket)));
+    mix(static_cast<uint32_t>(sizeof(C2S_AuthResponsePacket)));
+    mix(static_cast<uint32_t>(sizeof(C2S_PlayerInputPacket)));
+    mix(static_cast<uint32_t>(sizeof(S2C_PlayerStatePacket)));
+    mix(static_cast<uint32_t>(sizeof(C2S_WeaponFirePacket)));
+    mix(static_cast<uint32_t>(sizeof(S2C_HitConfirmPacket)));
+    mix(static_cast<uint32_t>(sizeof(S2C_LootSpawnBatchPacket)));
+    return h;
+}
+inline constexpr uint32_t kProtocolBuildHash = computeProtocolBuildHash();
+
+/// Finite-float validation helpers to reject NaN/Inf fuzzer or exploit payloads.
+[[nodiscard]] inline bool isFiniteFloat(float v) noexcept {
+    return std::isfinite(v);
+}
+
+[[nodiscard]] inline bool isFiniteVec3f(const Vec3f& v) noexcept {
+    return std::isfinite(v.x) && std::isfinite(v.y) && std::isfinite(v.z);
+}
+
+[[nodiscard]] inline bool isFiniteVec2f(const Vec2f& v) noexcept {
+    return std::isfinite(v.x) && std::isfinite(v.y);
+}
 
 // NOTE: Zero hardcoded secrets in /Shared! All HMAC functions require an explicit
 // runtime/ephemeral session key supplied by the Launcher, Kernel Driver, or Server.

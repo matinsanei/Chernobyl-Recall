@@ -1,8 +1,12 @@
 #include "RemotePlayerManager.hpp"
 
+#ifdef USE_LIVE_DUMPER7_SDK
 #include <Unreal/UObjectGlobals.hpp>
 #include <Unreal/UObject.hpp>
 #include <Unreal/UFunction.hpp>
+#else
+#include "MockUE5SDK.hpp"
+#endif
 
 #include <algorithm>
 

@@ -1,0 +1,78 @@
+cmake_minimum_required(VERSION 3.24)
+
+# Helper to register a zero-dependency C++20 unit test executable with CTest
+function(chornobyl_add_test test_name)
+    add_executable(${test_name} ${ARGN})
+    target_link_libraries(${test_name} PRIVATE Chornobyl::Shared)
+    target_include_directories(${test_name} PRIVATE
+        "${CMAKE_CURRENT_SOURCE_DIR}"
+        "${CMAKE_SOURCE_DIR}/Dedicated-Server/include"
+        "${CMAKE_SOURCE_DIR}/Master-Server/include"
+        "${CMAKE_SOURCE_DIR}/Client-Mod/include"
+        "${CMAKE_SOURCE_DIR}/Launcher-AntiCheat/Security"
+    )
+    chornobyl_apply_warnings(${test_name})
+    set_target_properties(${test_name} PROPERTIES
+        RUNTIME_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}/bin/tests"
+    )
+    add_test(NAME ${test_name} COMMAND ${test_name})
+endfunction()
+
+# Phase 1: /Shared Binary Protocol, .chcol Collision & Quantization
+chornobyl_add_test(TestSharedPackets TestSharedPackets.cpp)
+chornobyl_add_test(TestWorldCollision TestWorldCollision.cpp)
+chornobyl_add_test(TestGameTypes TestGameTypes.cpp)
+
+# Phase 2: /Dedicated-Server Zero-Alloc, Spatial BVH, LagCompensator & Server Systems
+chornobyl_add_test(TestZeroAlloc
+    TestZeroAlloc.cpp
+    "${CMAKE_SOURCE_DIR}/Dedicated-Server/src/ServerCore.cpp"
+    "${CMAKE_SOURCE_DIR}/Dedicated-Server/src/LootManager.cpp"
+    "${CMAKE_SOURCE_DIR}/Dedicated-Server/src/LootManagerSnap.cpp"
+    "${CMAKE_SOURCE_DIR}/Dedicated-Server/src/SpatialWorld.cpp"
+    "${CMAKE_SOURCE_DIR}/Dedicated-Server/src/LagCompensator.cpp"
+)
+target_include_directories(TestZeroAlloc PRIVATE $<$<BOOL:${enet_SOURCE_DIR}>:${enet_SOURCE_DIR}/include>)
+target_link_libraries(TestZeroAlloc PRIVATE enet)
+
+chornobyl_add_test(TestSpatialAndLag
+    TestSpatialAndLag.cpp
+    "${CMAKE_SOURCE_DIR}/Dedicated-Server/src/SpatialWorld.cpp"
+    "${CMAKE_SOURCE_DIR}/Dedicated-Server/src/LagCompensator.cpp"
+)
+
+chornobyl_add_test(TestServerSystems
+    TestServerSystems.cpp
+    "${CMAKE_SOURCE_DIR}/Dedicated-Server/src/ServerCore.cpp"
+    "${CMAKE_SOURCE_DIR}/Dedicated-Server/src/LootManager.cpp"
+    "${CMAKE_SOURCE_DIR}/Dedicated-Server/src/LootManagerSnap.cpp"
+    "${CMAKE_SOURCE_DIR}/Dedicated-Server/src/SpatialWorld.cpp"
+    "${CMAKE_SOURCE_DIR}/Dedicated-Server/src/LagCompensator.cpp"
+)
+target_include_directories(TestServerSystems PRIVATE $<$<BOOL:${enet_SOURCE_DIR}>:${enet_SOURCE_DIR}/include>)
+target_link_libraries(TestServerSystems PRIVATE enet)
+
+# Phase 3: /Client-Mod Lock-Free SPSC, SnapshotInterpolator & MockUE5SDK Systems
+chornobyl_add_test(TestClientConcurrency
+    TestClientConcurrency.cpp
+    "${CMAKE_SOURCE_DIR}/Client-Mod/src/SnapshotInterpolator.cpp"
+)
+find_package(Threads REQUIRED)
+target_link_libraries(TestClientConcurrency PRIVATE Threads::Threads)
+
+chornobyl_add_test(TestClientSystems
+    TestClientSystems.cpp
+    "${CMAKE_SOURCE_DIR}/Client-Mod/src/MovementController.cpp"
+    "${CMAKE_SOURCE_DIR}/Client-Mod/src/RemotePlayerManager.cpp"
+    "${CMAKE_SOURCE_DIR}/Client-Mod/src/SnapshotInterpolator.cpp"
+    "${CMAKE_SOURCE_DIR}/Client-Mod/src/LootAndLoadoutBridge.cpp"
+    "${CMAKE_SOURCE_DIR}/Dedicated-Server/src/SpatialWorld.cpp"
+)
+
+# Phase 4: /Master-Server & /Launcher-AntiCheat Security Tests
+chornobyl_add_test(TestMasterAndSecurity
+    TestMasterAndSecurity.cpp
+    "${CMAKE_SOURCE_DIR}/Master-Server/src/MasterServerCore.cpp"
+)
+target_include_directories(TestMasterAndSecurity PRIVATE $<$<BOOL:${enet_SOURCE_DIR}>:${enet_SOURCE_DIR}/include>)
+target_link_libraries(TestMasterAndSecurity PRIVATE enet)

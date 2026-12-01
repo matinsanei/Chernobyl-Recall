@@ -25,32 +25,14 @@ namespace {
 // loadFromMemory
 // ---------------------------------------------------------------------------
 bool SpatialWorld::loadFromMemory(std::span<const std::byte> data) noexcept {
-    if (data.size() < sizeof(ChColFileHeader)) {
+    if (validateChColBuffer(data, kServerMaxVertices, kServerMaxTriangles, kServerMaxBVHNodes) !=
+        ChColValidationStatus::Valid)
+    {
         return false;
     }
 
     ChColFileHeader header{};
     std::memcpy(&header, data.data(), sizeof(ChColFileHeader));
-
-    if (header.magic != kChColMagic || header.version != kChColVersion) {
-        return false;
-    }
-    if (header.vertexCount   > kServerMaxVertices  ||
-        header.triangleCount > kServerMaxTriangles ||
-        header.bvhNodeCount  > kServerMaxBVHNodes)
-    {
-        return false;
-    }
-
-    const std::size_t expectedSize =
-        sizeof(ChColFileHeader) +
-        header.vertexCount   * sizeof(Vec3f) +
-        header.triangleCount * sizeof(ColTriangle) +
-        header.bvhNodeCount  * sizeof(BVHNode);
-
-    if (data.size() < expectedSize) {
-        return false;
-    }
 
     std::size_t offset = sizeof(ChColFileHeader);
     std::memcpy(vertices_.data(),  data.data() + offset, header.vertexCount  * sizeof(Vec3f));

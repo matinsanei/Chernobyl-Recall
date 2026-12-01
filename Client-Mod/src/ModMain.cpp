@@ -204,6 +204,7 @@ private:
 
                     net::C2S_HelloPacket hello{};
                     hello.protocolVersion       = net::kProtocolVersion;
+                    hello.protocolBuildHash     = net::kProtocolBuildHash;
                     hello.clientBuildId         = bId;
                     hello.launchTimestampMs     = nowMs;
                     hello.moduleIntegrityDigest = sessionToken_.moduleDigest;

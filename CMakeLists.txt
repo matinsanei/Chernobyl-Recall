@@ -17,6 +17,9 @@ set(CMAKE_EXPORT_COMPILE_COMMANDS ON)
 # Build options
 option(CHORNOBYL_BUILD_SERVER "Build the headless Dedicated Server" ON)
 option(CHORNOBYL_BUILD_MASTER_SERVER "Build the Multi-Lobby Master Server & Matchmaker" ON)
+option(CHORNOBYL_BUILD_TESTS "Build automated CTest QA suite" ON)
+option(ENABLE_ASAN_UBSAN "Enable AddressSanitizer and UndefinedBehaviorSanitizer" OFF)
+option(ENABLE_TSAN "Enable ThreadSanitizer for lock-free concurrency tests" OFF)
 if(WIN32)
     option(CHORNOBYL_BUILD_CLIENT_MOD "Build the UE4SS Client-Mod DLL (Windows x64)" ON)
     option(CHORNOBYL_BUILD_LAUNCHER "Build the Launcher & Anti-Cheat" ON)
@@ -34,6 +37,20 @@ function(chornobyl_apply_warnings target_name)
         target_compile_options(${target_name} PRIVATE -Wall -Wextra -Wpedantic -Werror)
     endif()
 endfunction()
+
+# Optional Sanitizer Instrumentation
+if(NOT MSVC)
+    if(ENABLE_ASAN_UBSAN AND ENABLE_TSAN)
+        message(FATAL_ERROR "ENABLE_ASAN_UBSAN and ENABLE_TSAN cannot be enabled simultaneously.")
+    endif()
+    if(ENABLE_ASAN_UBSAN)
+        add_compile_options(-fsanitize=address,undefined -fno-omit-frame-pointer -g)
+        add_link_options(-fsanitize=address,undefined)
+    elseif(ENABLE_TSAN)
+        add_compile_options(-fsanitize=thread -fno-omit-frame-pointer -g)
+        add_link_options(-fsanitize=thread)
+    endif()
+endif()
 
 # ------------------------------------------------------------------------------
 # /Shared — Zero-overhead common networking packets, opcodes, and math
@@ -87,4 +104,12 @@ endif()
 # ------------------------------------------------------------------------------
 if(CHORNOBYL_BUILD_CLIENT_MOD)
     add_subdirectory(Client-Mod)
+endif()
+
+# ------------------------------------------------------------------------------
+# /Tests — Automated QA, Fuzzing, Zero-Alloc & Concurrency CTest Suite
+# ------------------------------------------------------------------------------
+if(CHORNOBYL_BUILD_TESTS)
+    enable_testing()
+    add_subdirectory(Tests)
 endif()
