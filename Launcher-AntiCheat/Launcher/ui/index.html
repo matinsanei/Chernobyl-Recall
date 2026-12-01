@@ -3,88 +3,145 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>CHORNOBYL: RECALL // TACTICAL LAUNCHER</title>
+  <title>CHERNOBYL: RECALL</title>
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
-  <link href="https://fonts.googleapis.com/css2?family=Chakra+Petch:wght@500;600;700&family=IBM+Plex+Sans:wght@400;500;600&family=JetBrains+Mono:wght@400;600&family=Russo+One&display=swap" rel="stylesheet" />
+  <link href="https://fonts.googleapis.com/css2?family=Space+Grotesk:wght@400;500;600;700&family=Unbounded:wght@700;900&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="https://cdn.jsdelivr.net/gh/velvetyne/Commune-Nuit-Debout@master/fonts/webfonts/Solide_Mirage-Etroit_web.css" />
+  <link rel="stylesheet" href="https://cdn.jsdelivr.net/gh/playbeing/dinish@main/webfonts/dinish.css" />
   <link rel="stylesheet" href="styles.css" />
 </head>
 <body>
+  <!-- Full-bleed atmospheric Chornobyl winter night backdrop + canvas snow -->
+  <div class="backdrop">
+    <div class="horizon-silhouette"></div>
+  </div>
   <canvas id="snow-canvas" aria-hidden="true"></canvas>
 
-  <div class="launcher-shell">
+  <div class="hud-shell">
+    <!-- Top Bar: Brand Logo + Title (left) + Player/AC Telemetry + Window Controls (right) -->
     <header class="topbar">
-      <div class="brand">
-        <span class="rad-dot"></span>
-        <h1>CHORNOBYL: RECALL</h1>
-        <span class="tag">UE 5.5.4 // 100-PLAYER BR</span>
+      <div class="brand-wrap">
+        <img src="assets/logo.png" class="brand-logo" alt="Chornobyl: Recall Logo" />
+        <div class="brand-box">
+          <span class="brand-main">CHERNOBYL</span>
+          <span class="brand-accent">RECALL</span>
+        </div>
       </div>
-      <div class="telemetry">
-        <span id="ac-badge" class="badge badge-cyan">RING-0 AC: READY</span>
-        <span id="game-path-badge" class="badge badge-muted">GAME: SCANNING...</span>
+
+      <div class="top-right">
+        <div class="profile-bar">
+          <div class="profile-meta">
+            <span class="callsign">STALKER_01</span>
+            <span id="game-path-badge" class="sub-telemetry">GAME: SCANNING...</span>
+          </div>
+          <div class="telemetry-pills">
+            <span id="ac-badge" class="pill pill-purple">RING-0 AC: READY</span>
+            <span class="pill pill-white">60HZ // 24MS</span>
+          </div>
+        </div>
+
+        <div class="window-controls">
+          <button id="btn-win-min" class="win-btn" title="Minimize" aria-label="Minimize">─</button>
+          <button id="btn-win-max" class="win-btn" title="Maximize" aria-label="Maximize">□</button>
+          <button id="btn-win-close" class="win-btn win-close" title="Close" aria-label="Close">✕</button>
+        </div>
       </div>
     </header>
 
-    <main class="grid-layout">
-      <section class="panel server-panel">
-        <div class="panel-header">
-          <h2>ZONE NODES // LIVE MASTER BROWSER</h2>
-          <button id="btn-refresh" class="btn btn-secondary">REFRESH NODES</button>
+    <!-- Main 3-Column Atmospheric Layout -->
+    <main class="lobby-stage">
+      <!-- Left: Typographic Vertical Navigation Stack -->
+      <nav class="left-nav" aria-label="Primary Lobby Navigation">
+        <button class="nav-item nav-primary active" data-tab="deploy">DEPLOY</button>
+        <button class="nav-item nav-large" data-tab="nodes">ZONE NODES</button>
+        <button class="nav-item nav-large" data-tab="settings">SETTINGS</button>
+        <div class="nav-divider"></div>
+        <button class="nav-item nav-small" data-tab="contracts">CONTRACTS</button>
+        <button class="nav-item nav-small" data-tab="clan">CLAN MASTER</button>
+        <button class="nav-item nav-small" data-tab="achievements">ACHIEVEMENTS</button>
+        <button class="nav-item nav-small" id="btn-verify-nav">VERIFY SHA-256</button>
+        <button class="nav-item nav-small" id="btn-quit-nav">QUIT</button>
+      </nav>
+
+      <!-- Center: Open 3D Focal Space + Smooth Drawer + Alpha Demo Pill -->
+      <section class="center-stage">
+        <div id="stage-drawer" class="stage-drawer is-closed" aria-hidden="true">
+          <div class="drawer-head">
+            <h2 id="drawer-title">ZONE NODES</h2>
+            <button id="btn-close-drawer" class="btn-icon">✕</button>
+          </div>
+          <div id="drawer-body" class="drawer-body"></div>
         </div>
-        <div class="table-wrap">
-          <table class="server-table">
-            <thead>
-              <tr>
-                <th>NODE</th>
-                <th>ZONE</th>
-                <th>PLAYERS</th>
-                <th>TICK</th>
-                <th>PING</th>
-                <th>ACTION</th>
-              </tr>
-            </thead>
-            <tbody id="server-tbody"></tbody>
-          </table>
+
+        <div class="bottom-center-bar">
+          <div id="progress-wrap" class="progress-inline hidden">
+            <span id="progress-stage">VERIFYING...</span>
+            <span id="progress-pct" class="tabular">0%</span>
+          </div>
+          <div class="squad-pill">
+            <span class="squad-label">ALPHA DEMO</span>
+            <span class="squad-count tabular">v0.1</span>
+          </div>
         </div>
       </section>
 
-      <aside class="panel loadout-panel">
-        <div class="panel-header">
-          <h2>LOADOUT PREVIEW</h2>
-          <span class="mono-label">ALPHA WEBM / SVG</span>
-        </div>
-
-        <div class="weapon-card">
-          <video class="weapon-webm" autoplay loop muted playsinline poster="">
-            <source src="assets/ak74m_preview.webm" type="video/webm" />
-          </video>
-          <svg class="weapon-svg" viewBox="0 0 320 110" aria-label="AK-74M Tactical Blueprint">
-            <rect x="8" y="8" width="304" height="94" fill="none" stroke="#1E293B" stroke-dasharray="4 4" />
-            <path d="M35 60 L95 60 L110 46 L210 46 L220 55 L285 55 L285 62 L215 62 L205 70 L175 70 L168 92 L152 92 L156 70 L110 70 L95 82 L35 84 Z" fill="none" stroke="#38BDF8" stroke-width="2" />
-            <line x1="130" y1="40" x2="175" y2="40" stroke="#F59E0B" stroke-width="2" />
-            <text x="18" y="25" fill="#94A3B8" font-family="JetBrains Mono" font-size="10">5.45x39 // AK-74M TACTICAL</text>
-          </svg>
-          <div class="weapon-meta">
-            <span class="weapon-title">AK-74M // FROST SPEC</span>
-            <span class="weapon-stats">PEN: 12mm | 650 RPM | SUPPRESSED</span>
+      <!-- Right: Floating Readiness & Settings Widgets (no gun/squad clutter) -->
+      <aside class="right-widgets">
+        <!-- Game Files & Launcher Settings Widget -->
+        <div class="widget-card">
+          <div class="widget-kicker">READINESS // QUICK SETTINGS</div>
+          <div class="settings-rows">
+            <label class="setting-row">
+              <span>Strip Lumen GI (Engine.ini)</span>
+              <input type="checkbox" id="chk-lumen" checked />
+            </label>
+            <label class="setting-row">
+              <span>Auto-Verify SHA-256 on Launch</span>
+              <input type="checkbox" id="chk-sha" checked />
+            </label>
+            <label class="setting-row">
+              <span>UE4SS 5.5.4 Hook Mode</span>
+              <span class="setting-val tabular">READY</span>
+            </label>
           </div>
         </div>
 
-        <div class="deploy-box">
-          <div class="progress-meta">
-            <span id="progress-stage">READY FOR DEPLOYMENT</span>
-            <span id="progress-pct" class="mono-label">0%</span>
+        <!-- Daily Contracts -->
+        <div class="contracts-list">
+          <div class="contracts-header">
+            <span class="keycap">C</span>
+            <span>PRE-DEPLOY CHECKLIST</span>
           </div>
-          <div class="progress-track">
-            <div id="progress-fill" class="progress-fill" style="width: 0%;"></div>
+          <div class="contract-row">
+            <span>UE4SS-Settings.ini &amp; Engine.ini</span>
+            <span class="contract-val done tabular">✓</span>
           </div>
-          <div class="cta-row">
-            <button id="btn-verify" class="btn btn-secondary">VERIFY SHA-256</button>
-            <button id="btn-deploy" class="btn btn-primary">DEPLOY &amp; PLAY</button>
+          <div class="contract-row">
+            <span>BVH Collision Maps (.chcol)</span>
+            <span class="contract-val done tabular">✓</span>
+          </div>
+          <div class="contract-row">
+            <span>Kernel AC Session Token</span>
+            <span class="contract-val done tabular">✓</span>
+          </div>
+        </div>
+
+        <!-- Patch Notes -->
+        <div class="patch-card">
+          <div class="patch-kicker">PATCH NOTES // v0.1.0</div>
+          <div class="patch-body">
+            60Hz BVH Wall-Occlusion, 250ms Stance LagComp &amp; 3-Way Auth Active.
           </div>
         </div>
       </aside>
     </main>
+
+    <!-- Bottom-left hint + version -->
+    <footer class="bottom-bar">
+      <div class="esc-hint"><span class="keycap">ESC</span> MENU</div>
+      <div class="version-tag tabular">v0.1.0.60HZ // CHORNOBYL-RECALL</div>
+    </footer>
   </div>
 
   <script src="app.js"></script>
