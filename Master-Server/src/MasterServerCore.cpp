@@ -16,6 +16,17 @@ namespace {
     return static_cast<uint64_t>(std::chrono::duration_cast<std::chrono::milliseconds>(now).count());
 }
 
+[[nodiscard]] bool isLoopbackPeer(const ENetPeer* peer) noexcept {
+    if (peer == nullptr) {
+        return false;
+    }
+    char ip[64]{};
+    if (enet_address_get_host_ip(&peer->address, ip, sizeof(ip)) != 0) {
+        return false;
+    }
+    return std::strcmp(ip, "127.0.0.1") == 0 || std::strcmp(ip, "::1") == 0;
+}
+
 } // namespace
 
 MasterServerCore::~MasterServerCore() noexcept {
@@ -49,6 +60,9 @@ bool MasterServerCore::initialize(uint16_t listenPort) noexcept {
     } else {
         constexpr const char kDevKey[] = "Chornobyl_Local_Dev_Loopback_Key";
         std::memcpy(masterAuthKey_.data(), kDevKey, sizeof(kDevKey) - 1);
+        usingDevKey_ = true;
+        std::fprintf(stderr,
+                     "[MasterServer] WARNING: CHORNOBYL_SERVER_KEY unset; dev key accepted from loopback only.\n");
     }
 
     running_.store(true, std::memory_order_relaxed);
@@ -94,6 +108,17 @@ void MasterServerCore::run() noexcept {
                 }
 
                 case ENET_EVENT_TYPE_DISCONNECT:
+                    for (auto& s : servers_) {
+                        if (s.peer == event.peer) {
+                            if (s.active) {
+                                std::printf("[MasterServer] GameServer #%u (%s:%u) disconnected.\n",
+                                            s.serverId, s.ip.data(), s.port);
+                            }
+                            s.active = false;
+                            s.peer   = nullptr; // Clear even for pruned records
+                        }
+                    }
+                    forgetPeer(event.peer);
                     break;
 
                 default:
@@ -137,59 +162,130 @@ void MasterServerCore::handleServerRegister(
     const MasterPacketHeader& hdr,
     std::span<const std::byte> datagram) noexcept
 {
-    const auto req = parseMasterPayload<ServerRegisterReqPacket>(datagram, hdr);
+    const uint64_t nowMs = currentUtcMs();
+    if (!allowPeer(peer, nowMs, 4.0f)) {
+        return; // Registration flood suppressed
+    }
+
+    auto req = parseMasterPayload<ServerRegisterReqPacket>(datagram, hdr);
     if (!req.has_value()) {
         return;
     }
+    // Fixed-size wire strings are not NUL-terminated; all logging below uses
+    // bounded precision (%.32s), and the HMAC is verified over the raw bytes.
 
-    // Determine peer IP string
-    char ipStr[16]{"127.0.0.1"};
-    enet_address_get_host_ip(&peer->address, ipStr, sizeof(ipStr));
-    // If loopback 0.0.0.0, normalize to 127.0.0.1
-    if (std::strcmp(ipStr, "0.0.0.0") == 0) {
-        std::snprintf(ipStr, sizeof(ipStr), "127.0.0.1");
-    }
+    ServerRegisterRespPacket resp{};
 
-    // Find free or matching server slot
-    int slot = -1;
-    for (std::size_t i = 0; i < servers_.size(); ++i) {
-        if (!servers_[i].active) {
-            if (slot == -1) slot = static_cast<int>(i);
-        } else if (servers_[i].port == req->gamePort && std::strcmp(servers_[i].ip.data(), ipStr) == 0) {
-            slot = static_cast<int>(i); // Update existing registration
-            break;
+    // Reject replayed/stale registrations outside the signed time window.
+    const int64_t timeDelta = static_cast<int64_t>(nowMs) - static_cast<int64_t>(req->timestampUtcMs);
+    if (usingDevKey_ && !isLoopbackPeer(peer)) {
+        std::fprintf(stderr,
+                     "[MasterServer] Registration from %.32s rejected: dev key is loopback-only.\n",
+                     req->serverName.data());
+    } else if (timeDelta < -5000 || timeDelta > static_cast<int64_t>(kServerRegistrationWindowMs)) {
+        std::fprintf(stderr, "[MasterServer] Registration from %.32s rejected: stale timestamp.\n",
+                     req->serverName.data());
+    } else {
+        const auto expectedProof = computeServerRegistrationProof(
+            req->serverName, req->gamePort, req->zone,
+            req->maxPlayers, req->currentPlayers, req->matchState, req->avgTickMs,
+            req->registrationNonce, req->timestampUtcMs, masterAuthKey_);
+        if (!chornobyl::crypto::constantTimeEqual(req->authDigest, expectedProof)) {
+            std::fprintf(stderr, "[MasterServer] Registration from %.32s rejected: bad HMAC proof.\n",
+                         req->serverName.data());
+        } else if (req->registrationNonce == 0 ||
+                   registrationNonceReplayed(req->registrationNonce, nowMs)) {
+            // A sniffed registration replayed from any source address is rejected.
+            std::fprintf(stderr,
+                         "[MasterServer] Registration from %.32s rejected: replayed nonce.\n",
+                         req->serverName.data());
+        } else {
+            char ipStr[16]{"127.0.0.1"};
+            enet_address_get_host_ip(&peer->address, ipStr, sizeof(ipStr));
+            if (std::strcmp(ipStr, "0.0.0.0") == 0) {
+                std::snprintf(ipStr, sizeof(ipStr), "127.0.0.1");
+            }
+
+            // Reuse this endpoint's prior record (active OR pruned) for a stable
+            // serverId, else claim an inactive slot (fresh identity).
+            int slot = -1;
+            bool existing = false;
+            for (std::size_t i = 0; i < servers_.size(); ++i) {
+                if (servers_[i].port == req->gamePort &&
+                    std::strcmp(servers_[i].ip.data(), ipStr) == 0 &&
+                    (servers_[i].active || servers_[i].serverId != 0)) {
+                    slot = static_cast<int>(i);
+                    existing = true;
+                    break;
+                }
+            }
+            if (slot < 0) {
+                for (std::size_t i = 0; i < servers_.size(); ++i) {
+                    if (!servers_[i].active && servers_[i].serverId == 0) {
+                        slot = static_cast<int>(i);
+                        break;
+                    }
+                }
+            }
+            if (slot < 0) {
+                for (std::size_t i = 0; i < servers_.size(); ++i) {
+                    if (!servers_[i].active) {
+                        slot = static_cast<int>(i);
+                        break;
+                    }
+                }
+            }
+
+            if (slot >= 0) {
+                auto& s = servers_[static_cast<std::size_t>(slot)];
+
+                // Replay guard: same endpoint must present a strictly newer signed
+                // timestamp. A sniffed registration cannot be replayed within the
+                // 60s freshness window.
+                if (existing && req->timestampUtcMs <= s.lastRegistrationTimestampMs) {
+                    std::fprintf(stderr,
+                                 "[MasterServer] Replayed/stale registration for %s:%u rejected.\n",
+                                 s.ip.data(), s.port);
+                } else {
+                    if (!existing) {
+                        s.serverId = 0; // Never inherit a departed server's identity
+                    }
+                    if (s.serverId == 0) {
+                        s.serverId = ++nextServerId_; // Stable identity across re-registrations
+                    }
+                    std::snprintf(s.ip.data(), s.ip.size(), "%s", ipStr);
+                    s.port            = req->gamePort;
+                    s.zone            = req->zone;
+                    s.maxPlayers      = req->maxPlayers;
+                    s.currentPlayers  = req->currentPlayers;
+                    s.matchState      = req->matchState;
+                    s.avgTickMs       = req->avgTickMs;
+                    s.lastHeartbeatUtcMs = nowMs;
+                    s.lastRegistrationTimestampMs = req->timestampUtcMs;
+                    s.peer            = peer; // Bind heartbeats to this exact connection
+                    s.active          = true;
+                    std::snprintf(s.serverName.data(), s.serverName.size(), "%.*s",
+                                  static_cast<int>(s.serverName.size()) - 1, req->serverName.data());
+
+                    resp.success              = 1;
+                    resp.assignedServerId     = s.serverId;
+                    resp.heartbeatIntervalSec = 2;
+                    rememberRegistrationNonce(req->registrationNonce, nowMs);
+
+                    std::printf("[MasterServer] %s GameServer #%u ('%.32s') at %s:%u (Zone: %u, Players: %u/%u)\n",
+                                existing ? "Re-registered" : "Registered",
+                                s.serverId, s.serverName.data(), s.ip.data(), s.port,
+                                static_cast<unsigned>(s.zone), s.currentPlayers, s.maxPlayers);
+                }
+            } else {
+                resp.success = 0;
+                std::fprintf(stderr, "[MasterServer] Server registration rejected: pool full.\n");
+            }
         }
     }
 
-    ServerRegisterRespPacket resp{};
-    if (slot >= 0) {
-        auto& s = servers_[static_cast<std::size_t>(slot)];
-        s.serverId = ++nextServerId_;
-        std::snprintf(s.ip.data(), s.ip.size(), "%s", ipStr);
-        s.port = req->gamePort;
-        s.zone = req->zone;
-        s.maxPlayers = req->maxPlayers;
-        s.currentPlayers = req->currentPlayers;
-        s.matchState = req->matchState;
-        s.avgTickMs = req->avgTickMs;
-        s.lastHeartbeatUtcMs = currentUtcMs();
-        s.active = true;
-        std::memcpy(s.serverName.data(), req->serverName.data(), s.serverName.size());
-
-        resp.success = 1;
-        resp.assignedServerId = s.serverId;
-        resp.heartbeatIntervalSec = 2;
-
-        std::printf("[MasterServer] Registered GameServer #%u ('%s') at %s:%u (Zone: %u, Players: %u/%u)\n",
-                    s.serverId, s.serverName.data(), s.ip.data(), s.port,
-                    static_cast<unsigned>(s.zone), s.currentPlayers, s.maxPlayers);
-    } else {
-        resp.success = 0;
-        std::fprintf(stderr, "[MasterServer] Server registration rejected: pool full.\n");
-    }
-
     const std::size_t bytes = serializeMasterPacket(
-        txBuffer_, MasterPacketType::ServerRegisterResponse, ++txSeq_, currentUtcMs(), resp
+        txBuffer_, MasterPacketType::ServerRegisterResponse, ++txSeq_, nowMs, resp
     );
     if (bytes > 0) {
         ENetPacket* pkt = enet_packet_create(txBuffer_.data(), bytes, ENET_PACKET_FLAG_RELIABLE);
@@ -209,24 +305,34 @@ void MasterServerCore::handleServerHeartbeat(
         return;
     }
 
+    const uint64_t nowMs = currentUtcMs();
+    if (!allowPeer(peer, nowMs, 0.5f)) {
+        return;
+    }
+
     bool found = false;
     for (auto& s : servers_) {
-        if (s.active && s.serverId == req->serverId) {
+        // Anti-spoof: only the connection that registered this serverId may heartbeat it.
+        if (s.active && s.serverId == req->serverId && s.peer == peer) {
             s.currentPlayers = req->currentPlayers;
             s.matchState = req->matchState;
             s.avgTickMs = req->avgTickMs;
-            s.lastHeartbeatUtcMs = currentUtcMs();
+            s.lastHeartbeatUtcMs = nowMs;
             found = true;
             break;
         }
     }
+
+    // Note: pruned records deliberately drop their ENetPeer* binding, so a recycled
+    // pointer can never re-activate a stale listing. The owning game server
+    // re-registers (fresh signed timestamp) when it sees acknowledged=0.
 
     ServerHeartbeatRespPacket resp{};
     resp.acknowledged = found ? 1 : 0;
     resp.command = 0; // Continue normal operations
 
     const std::size_t bytes = serializeMasterPacket(
-        txBuffer_, MasterPacketType::ServerHeartbeatResponse, ++txSeq_, currentUtcMs(), resp
+        txBuffer_, MasterPacketType::ServerHeartbeatResponse, ++txSeq_, nowMs, resp
     );
     if (bytes > 0) {
         ENetPacket* pkt = enet_packet_create(txBuffer_.data(), bytes, 0); // Unreliable heartbeat ack
@@ -241,9 +347,15 @@ void MasterServerCore::handleClientMatchmake(
     const MasterPacketHeader& hdr,
     std::span<const std::byte> datagram) noexcept
 {
-    const auto req = parseMasterPayload<ClientMatchmakeReqPacket>(datagram, hdr);
+    auto req = parseMasterPayload<ClientMatchmakeReqPacket>(datagram, hdr);
     if (!req.has_value()) {
         return;
+    }
+    req->playerCallsign.back() = '\0'; // Wire field may be non-NUL-terminated
+
+    const uint64_t requestNowMs = currentUtcMs();
+    if (!allowPeer(peer, requestNowMs, 1.0f)) {
+        return; // Matchmaking flood suppressed
     }
 
     ClientMatchmakeRespPacket resp{};
@@ -266,9 +378,10 @@ void MasterServerCore::handleClientMatchmake(
         if (!crypto::constantTimeEqual(req->dynamicSessionHash, expectedHash)) {
             resp.status = MatchmakeStatus::RejectedAuth;
         } else {
-            // Find best available lobby (greedy fill: choose lobby with highest player count < maxPlayers)
+            // Load-aware lobby selection: fill ratio + heartbeat freshness +
+            // tick health + preferred-zone affinity. Stable IDs + Lobby-only.
             int bestIdx = -1;
-            uint16_t highestCount = 0;
+            float bestScore = -1.0e9f;
 
             for (std::size_t i = 0; i < servers_.size(); ++i) {
                 const auto& s = servers_[i];
@@ -281,9 +394,20 @@ void MasterServerCore::handleClientMatchmake(
                     continue;
                 }
 
-                if (bestIdx == -1 || s.currentPlayers >= highestCount) {
-                    bestIdx = static_cast<int>(i);
-                    highestCount = s.currentPlayers;
+                const float fill = (s.maxPlayers > 0)
+                    ? static_cast<float>(s.currentPlayers) / static_cast<float>(s.maxPlayers)
+                    : 0.0f;
+                const uint64_t ageMs = (requestNowMs > s.lastHeartbeatUtcMs)
+                    ? (requestNowMs - s.lastHeartbeatUtcMs) : 0ULL;
+                const float freshness = 1.0f - std::clamp(
+                    static_cast<float>(ageMs) / static_cast<float>(kServerHeartbeatTimeoutMs), 0.0f, 1.0f);
+                const float tickPenalty = std::clamp(s.avgTickMs / 33.4f, 0.0f, 1.0f);
+                // Preferred zone is a hard filter above, not a score bonus.
+                const float score = fill * 2.0f + freshness * 0.75f - tickPenalty * 0.5f;
+
+                if (score > bestScore) {
+                    bestScore = score;
+                    bestIdx   = static_cast<int>(i);
                 }
             }
 
@@ -296,13 +420,13 @@ void MasterServerCore::handleClientMatchmake(
                 resp.zone = best.zone;
                 resp.currentLobbyPlayers = best.currentPlayers;
 
-                std::printf("[MasterServer] Matchmaking routed '%s' -> %s:%u (Ticket #%llu, Lobby: %u/%u)\n",
+                std::printf("[MasterServer] Matchmaking routed '%.24s' -> %s:%u (Ticket #%llu, Lobby: %u/%u)\n",
                             req->playerCallsign.data(), resp.serverIp.data(), resp.serverPort,
                             static_cast<unsigned long long>(resp.matchTicket),
                             resp.currentLobbyPlayers, best.maxPlayers);
             } else {
                 resp.status = MatchmakeStatus::NoServersAvailable;
-                std::printf("[MasterServer] Matchmaking request for '%s': No active lobbies available.\n",
+                std::printf("[MasterServer] Matchmaking request for '%.24s': No active lobbies available.\n",
                             req->playerCallsign.data());
             }
         }
@@ -320,13 +444,85 @@ void MasterServerCore::handleClientMatchmake(
     }
 }
 
-void MasterServerCore::pruneDeadServers(uint64_t nowUtcMs) noexcept {
-    for (auto& s : servers_) {
+// ---------------------------------------------------------------------------
+// Per-peer rate limiting
+// ---------------------------------------------------------------------------
+
+bool MasterServerCore::allowPeer(ENetPeer* peer, uint64_t nowMs, float cost) noexcept {
+    if (peer == nullptr) {
+        return false;
+    }
+
+    PeerRateEntry* target   = nullptr;
+    PeerRateEntry* freeSlot = nullptr;
+    for (auto& entry : peerRates_) {
+        if (entry.peer == peer) {
+            target = &entry;
+            break;
+        }
+        if (entry.peer == nullptr && freeSlot == nullptr) {
+            freeSlot = &entry;
+        }
+    }
+
+    if (target == nullptr) {
+        target = freeSlot;
+        if (target == nullptr) {
+            // Table full: evict the least-recently-seen peer entry.
+            target = &peerRates_[0];
+            for (auto& entry : peerRates_) {
+                if (entry.lastSeenMs < target->lastSeenMs) {
+                    target = &entry;
+                }
+            }
+        }
+        target->peer = peer;
+        target->bucket.configure(20.0f, 40.0f); // 20 datagrams/sec, 40 burst
+    }
+
+    target->lastSeenMs = nowMs;
+    return target->bucket.tryConsume(nowMs, cost);
+}
+
+void MasterServerCore::forgetPeer(ENetPeer* peer) noexcept {
+    for (auto& entry : peerRates_) {
+        if (entry.peer == peer) {
+            entry.peer = nullptr;
+            entry.bucket.reset();
+            entry.lastSeenMs = 0;
+            return;
+        }
+    }
+}
+
+bool MasterServerCore::registrationNonceReplayed(uint64_t nonce, uint64_t nowMs) const noexcept {
+    if (nonce == 0) {
+        return true;
+    }
+    for (const auto& entry : seenRegistrationNonces_) {
+        if (entry.nonce == nonce && entry.seenMs != 0 && nowMs >= entry.seenMs &&
+            (nowMs - entry.seenMs) <= kServerRegistrationWindowMs) {
+            return true;
+        }
+    }
+    return false;
+}
+
+void MasterServerCore::rememberRegistrationNonce(uint64_t nonce, uint64_t nowMs) noexcept {
+    if (nonce == 0) {
+        return;
+    }
+    seenRegistrationNonces_[registrationNonceCursor_] = SeenRegistrationNonce{nonce, nowMs};
+    registrationNonceCursor_ = (registrationNonceCursor_ + 1) % seenRegistrationNonces_.size();
+}
+
+void MasterServerCore::pruneDeadServers(uint64_t nowUtcMs) noexcept {    for (auto& s : servers_) {
         if (s.active) {
             if (nowUtcMs > s.lastHeartbeatUtcMs && (nowUtcMs - s.lastHeartbeatUtcMs) > kServerHeartbeatTimeoutMs) {
                 std::printf("[MasterServer] GameServer #%u (%s:%u) timed out (no heartbeat > 10s). Marking offline.\n",
                             s.serverId, s.ip.data(), s.port);
                 s.active = false;
+                s.peer   = nullptr; // Never retain a dangling/recyclable ENetPeer*
             }
         }
     }

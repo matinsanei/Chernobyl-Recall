@@ -14,6 +14,19 @@ set(CMAKE_CXX_STANDARD_REQUIRED ON)
 set(CMAKE_CXX_EXTENSIONS OFF)
 set(CMAKE_EXPORT_COMPILE_COMMANDS ON)
 
+# ------------------------------------------------------------------------------
+# Windows / MSVC portability
+# ------------------------------------------------------------------------------
+if(WIN32)
+    # windows.h defines min()/max() macros which break every std::min/std::max
+    # use. WIN32_LEAN_AND_MEAN keeps the SDK surface small.
+    add_compile_definitions(NOMINMAX WIN32_LEAN_AND_MEAN)
+endif()
+if(MSVC)
+    # std::getenv & friends are flagged C4996 (deprecated) under /W4 /WX.
+    add_compile_definitions(_CRT_SECURE_NO_WARNINGS)
+endif()
+
 # Build options
 option(CHORNOBYL_BUILD_SERVER "Build the headless Dedicated Server" ON)
 option(CHORNOBYL_BUILD_MASTER_SERVER "Build the Multi-Lobby Master Server & Matchmaker" ON)

@@ -6,6 +6,13 @@
 
 namespace chornobyl::client {
 
+#if defined(_MSC_VER)
+// The head/tail cache-line separation is intentional (false-sharing avoidance);
+// MSVC reports the resulting tail padding as C4324 under /W4.
+#pragma warning(push)
+#pragma warning(disable : 4324)
+#endif
+
 /// Cache-line-aligned, wait-free Single-Producer / Single-Consumer (SPSC) ring buffer.
 /// Used to pass packets safely between the ENet network thread and Unreal Game Thread
 /// with zero dynamic heap allocations, zero mutex contention, and zero false sharing.
@@ -44,5 +51,9 @@ private:
     alignas(64) std::atomic<std::size_t> tail_{0};
     alignas(64) std::array<T, Capacity>  buffer_{};
 };
+
+#if defined(_MSC_VER)
+#pragma warning(pop)
+#endif
 
 } // namespace chornobyl::client

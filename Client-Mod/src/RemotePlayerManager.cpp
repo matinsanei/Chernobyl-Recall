@@ -37,7 +37,6 @@ void RemotePlayerManager::onPlayerStateReceived(
     {
         return;
     }
-
     RemotePlayerProxy& proxy = proxies_[state.playerId];
     if (!proxy.active) {
         proxy.active   = true;
@@ -46,7 +45,30 @@ void RemotePlayerManager::onPlayerStateReceived(
         spawnProxyActor(proxy);
     }
 
+    // Track the entity's replication cadence (near ~60Hz, mid ~20Hz, far ~5Hz)
+    // and widen its interpolation window to cover at least two intervals.
+    if (proxy.lastSnapshotMs != 0 && serverTimestampMs > proxy.lastSnapshotMs) {
+        const float deltaMs = static_cast<float>(serverTimestampMs - proxy.lastSnapshotMs);
+        if (deltaMs > 0.0f && deltaMs <= 1000.0f) {
+            proxy.observedIntervalMs = (proxy.observedIntervalMs <= 0.0f)
+                ? deltaMs
+                : (0.75f * proxy.observedIntervalMs + 0.25f * deltaMs);
+            applyInterpolationDelay(proxy);
+        }
+    }
+    proxy.lastSnapshotMs = serverTimestampMs;
+
     proxy.interpolator.pushSnapshot(serverTimestampMs, state);
+}
+
+void RemotePlayerManager::applyInterpolationDelay(RemotePlayerProxy& proxy) noexcept {
+    const float desiredMs = static_cast<float>(
+        std::max(baseInterpolationDelayMs_, static_cast<uint32_t>(proxy.observedIntervalMs * 2.0f + 0.5f)));
+    const float currentMs = static_cast<float>(proxy.interpolator.interpolationDelayMs());
+    // Slew toward the target so a cadence change never snaps the sampled pose.
+    const float step = std::clamp(desiredMs - currentMs, -4.0f, 4.0f);
+    proxy.interpolator.setInterpolationDelayMs(
+        static_cast<uint32_t>(currentMs + step + 0.5f));
 }
 
 void RemotePlayerManager::tickInterpolation(uint64_t renderTimeMs) noexcept {

@@ -9,9 +9,16 @@
 #include <cstdlib>
 #include <memory>
 #include <new>
+#include <span>
 
 // ---------------------------------------------------------------------------
 // Global operator new / delete trap for Zero-Allocation Hot-Loop Verification
+//
+// Scope note: this trap intercepts C++ `operator new` only. ENet allocates
+// outgoing packets through enet_malloc -> malloc, which is outside this trap
+// (and unavoidable for any send), so the guarantee verified here is "no C++
+// heap allocation in the tick/QoS paths", not "no libc malloc at all".
+// TestNetcodeLoopback exercises the authenticated per-observer batch path.
 // ---------------------------------------------------------------------------
 namespace {
 
@@ -90,6 +97,35 @@ int main() {
 
         PlayerLoadout loadout{};
         (void)loot->validateAndPickup(1, {0.0f, 0.0f, 0.0f}, true, loadout);
+
+        // --- Netcode QoS helpers (header-only) under the allocation trap ---
+        PrioritySelection selection(8);
+        selection.insert(1, 1.0f);
+        selection.insert(2, 2.0f);
+        selection.clear();
+
+        TokenBucket bucket;
+        bucket.configure(60.0f, 120.0f);
+        (void)bucket.tryConsume(static_cast<uint64_t>(1000 + i), 1.0f);
+
+        RttEstimator estimator;
+        estimator.onSample(35.0f);
+        estimator.onSample(40.0f);
+        estimator.recordSent();
+        estimator.recordReceived();
+
+        SequenceWindow window;
+        (void)window.accept(static_cast<uint32_t>(i));
+
+        std::array<std::byte, kMaxPacketBytes> batchBuf{};
+        std::array<S2C_PlayerStatePacket, 2> batchEntries{};
+        batchEntries[0].playerId = 1;
+        batchEntries[0].health   = 90;
+        batchEntries[1].playerId = 2;
+        batchEntries[1].position = Vec3f{100.0f, 200.0f, 0.0f};
+        (void)serializePlayerStateBatch(
+            batchBuf, 1, static_cast<uint64_t>(1000 + i), static_cast<uint32_t>(i), 0,
+            std::span<const S2C_PlayerStatePacket>(batchEntries.data(), batchEntries.size()));
     }
 
     g_trapAllocations = false;

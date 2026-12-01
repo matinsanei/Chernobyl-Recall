@@ -74,6 +74,11 @@ public:
     float    mockFloat        = 0.0f;
 
     template <typename T>
+#if defined(_MSC_VER)
+    // MSVC emits a false-positive C4702 for this if-constexpr reflection mock.
+#pragma warning(push)
+#pragma warning(disable : 4702)
+#endif
     [[nodiscard]] T* GetValuePtrByPropertyName(const wchar_t* propName) noexcept {
         if (propName == nullptr) return nullptr;
         if constexpr (std::is_same_v<T, UObject*>) {
@@ -93,6 +98,9 @@ public:
         }
         return nullptr;
     }
+#if defined(_MSC_VER)
+#pragma warning(pop)
+#endif
 
     void ProcessEvent(UFunction* /*fn*/, void* /*parms*/) noexcept {}
 

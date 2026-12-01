@@ -161,10 +161,11 @@ int main() {
         CH_EXPECT_EQ(slot->speedViolations, 0U);
         CH_EXPECT_NEAR(slot->position.x, 150.0f, 0.5);
 
-        // 2. Teleport / Speed-hack rejection (50,000cm jump in 18ms -> rejected, position unchanged)
+        // 2. Teleport / Speed-hack: counted, but accepted only as a clamped max-speed step
         sendInputAndTick(2, {50150.0f, 0.0f, 0.0f}, FLAG_GROUNDED | FLAG_SPRINTING);
         CH_EXPECT_EQ(slot->speedViolations, 1U);
-        CH_EXPECT_NEAR(slot->position.x, 150.0f, 0.5);
+        CH_EXPECT_TRUE(slot->position.x > 150.0f);  // moved...
+        CH_EXPECT_TRUE(slot->position.x < 1000.0f); // ...but nowhere near the teleport target
 
         // 3. Stamina-gated Slide & Slide-Cancel enforcement
         sendInputAndTick(3, {160.0f, 0.0f, 0.0f}, FLAG_GROUNDED | FLAG_SLIDING);

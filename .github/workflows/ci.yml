@@ -16,16 +16,17 @@ jobs:
       - name: Configure CMake
         run: >
           cmake -B build
-          -DCMAKE_BUILD_TYPE=Release
-          -DCHORNOBYL_BUILD_SERVER=ON
-          -DCHORNOBYL_BUILD_MASTER_SERVER=ON
-          -DCHORNOBYL_BUILD_LAUNCHER=ON
-          -DCHORNOBYL_BUILD_TESTS=ON
+          "-DCMAKE_BUILD_TYPE=Release"
+          "-DCMAKE_POLICY_VERSION_MINIMUM=3.5"
+          "-DCHORNOBYL_BUILD_SERVER=ON"
+          "-DCHORNOBYL_BUILD_MASTER_SERVER=ON"
+          "-DCHORNOBYL_BUILD_LAUNCHER=ON"
+          "-DCHORNOBYL_BUILD_TESTS=ON"
 
       - name: Build All Targets
         run: cmake --build build -j$(nproc)
 
-      - name: Run CTest Suite (9 Suites)
+      - name: Run CTest Suite (13 Suites)
         run: ctest --test-dir build --output-on-failure
 
       - name: Run Spatial BVH & LagCompensator Self-Tests
@@ -43,12 +44,13 @@ jobs:
       - name: Configure with TSan
         run: >
           cmake -B build-tsan
-          -DCMAKE_BUILD_TYPE=RelWithDebInfo
-          -DENABLE_TSAN=ON
-          -DCHORNOBYL_BUILD_TESTS=ON
-          -DCHORNOBYL_BUILD_SERVER=OFF
-          -DCHORNOBYL_BUILD_MASTER_SERVER=OFF
-          -DCHORNOBYL_BUILD_LAUNCHER=OFF
+          "-DCMAKE_BUILD_TYPE=RelWithDebInfo"
+          "-DCMAKE_POLICY_VERSION_MINIMUM=3.5"
+          "-DENABLE_TSAN=ON"
+          "-DCHORNOBYL_BUILD_TESTS=ON"
+          "-DCHORNOBYL_BUILD_SERVER=OFF"
+          "-DCHORNOBYL_BUILD_MASTER_SERVER=OFF"
+          "-DCHORNOBYL_BUILD_LAUNCHER=OFF"
 
       - name: Build TestClientConcurrency
         run: cmake --build build-tsan --target TestClientConcurrency -j$(nproc)
@@ -62,17 +64,29 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
-      - name: Configure CMake (Visual Studio 17 2022 x64)
+      - name: Report Windows toolchain
+        shell: pwsh
+        run: |
+          Get-CimInstance Win32_OperatingSystem | Select-Object -ExpandProperty Caption
+          cmake --version
+          $vswhere = "${env:ProgramFiles(x86)}\Microsoft Visual Studio\Installer\vswhere.exe"
+          if (Test-Path $vswhere) {
+            & $vswhere -latest -products * -requires Microsoft.VisualStudio.Component.VC.Tools.x86.x64 -property installationPath
+          } else {
+            Write-Error "vswhere.exe not found - this is not a Windows image with Visual Studio."
+          }
+
+      - name: Configure CMake (MSVC x64)
         run: >
           cmake -B build
-          -G "Visual Studio 17 2022"
           -A x64
-          -DBUILD_KERNEL_DRIVER=OFF
-          -DCHORNOBYL_BUILD_SERVER=ON
-          -DCHORNOBYL_BUILD_MASTER_SERVER=ON
-          -DCHORNOBYL_BUILD_LAUNCHER=ON
-          -DCHORNOBYL_BUILD_CLIENT_MOD=ON
-          -DCHORNOBYL_BUILD_TESTS=ON
+          "-DCMAKE_POLICY_VERSION_MINIMUM=3.5"
+          "-DBUILD_KERNEL_DRIVER=OFF"
+          "-DCHORNOBYL_BUILD_SERVER=ON"
+          "-DCHORNOBYL_BUILD_MASTER_SERVER=ON"
+          "-DCHORNOBYL_BUILD_LAUNCHER=ON"
+          "-DCHORNOBYL_BUILD_CLIENT_MOD=ON"
+          "-DCHORNOBYL_BUILD_TESTS=ON"
 
       - name: Build All Targets (Release, /W4 /WX)
         run: cmake --build build --config Release -j

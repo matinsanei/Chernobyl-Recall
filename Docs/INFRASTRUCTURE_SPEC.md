@@ -109,3 +109,81 @@ Milestone 1 is **ONLY** considered complete when all 5 criteria below are verifi
    - Client A's position (`Vec3f`) and look rotation (`quantizeYaw` / `quantizePitch`) are transmitted on Channel 1, processed by `Dedicated-Server`, and received by Client B (and vice versa) at 30–60Hz.
 5. **Soak & Disconnect Stability:**
    - Running 2 connected loopback clients for 5 continuous minutes results in zero crashes, zero memory growth, and clean `PlayerSlot` reclamation when either client disconnects and reconnects.
+
+---
+
+## 6. Netcode QoS 2.0 (Protocol v3)
+
+> Implemented in `Shared/NetcodeQos.hpp`, `Shared/NetworkPackets.hpp`, `Dedicated-Server`, and `Client-Mod`.
+> Test coverage: `Tests/TestNetworkQos.cpp` (primitives + wire format) and `Tests/TestNetcodeLoopback.cpp` (two-client end-to-end).
+
+### 6.1 Batched, Interest-Tiered Snapshot Replication
+
+The server no longer emits one `S2C_PlayerState` datagram per player per tick (O(players²) packets + a 20-byte header each). Instead it ships **one `S2C_PlayerStateBatch` per observer per tick**:
+
+- `PacketHeader` (20 B) + `S2C_PlayerStateBatchHeader` (16 B) + N × `S2C_PlayerStatePacket` (36 B), N ≤ `kSnapshotBatchMaxEntries` (24).
+- Worst-case datagram is `916 B`, safely under `kMaxPacketBytes` (1200 B) — no IP fragmentation.
+- Entries are selected by a **priority accumulator** (`Shared/NetcodeQos.hpp`):
+  | Tier | Distance | Gain | Effective update rate @60Hz |
+  | :--- | :--- | :--- | :--- |
+  | Near | ≤ 25 m | 120/s | every tick (60 Hz) |
+  | Mid  | ≤ 150 m | 20/s | ~20 Hz |
+  | Far  | ≤ 2 km | 5/s | ~5 Hz |
+  | Culled | > 2 km | 0 | not replicated |
+- Self state is always replicated; a player damaged/killed within the last 2 ticks is force-replicated **only within 150 m** of the observer and is **capped at half the batch**, so an emission damage storm can never starve nearby undamaged players. A just-shipped entry resets its priority; near-tier gain refills past the threshold in one tick, so uncontended targets still update every tick while contention rotates fairly. `TestNetworkQos` asserts both.
+- A per-observer byte budget (`maxSnapshotBytesPerTick`, default 1000 B) caps top-priority entries, guaranteeing bounded egress under load.
+
+### 6.2 Connection Quality: Ping/Pong, Acks & NetStats
+
+| Packet | Direction | Channel | Cadence | Purpose |
+| :--- | :--- | :--- | :--- | :--- |
+| `C2S_NetworkPing` | Client → Server | 0 (unreliable) | 1 Hz | Client timestamp probe |
+| `S2C_NetworkPong` | Server → Client | 0 (unreliable) | echo | RTT sample + last acked snapshot |
+| `C2S_ClientAck` | Client → Server | 1 (unreliable) | ≤10 Hz | Snapshot ack + client RTT/jitter/loss |
+| `S2C_NetStats` | Server → Client | 0 (unreliable) | 2 s | Authoritative RTT/jitter/loss, tick health, player counts, egress |
+
+- Server-side quality uses ENet's own `roundTripTime`, `packetLoss`, and the `RttEstimator` (RFC 6298-style SRTT + mean deviation; jitter starts at zero rather than RTT/2 so the first pong cannot yank the render buffer backward).
+- Client uses the same estimator to drive an **adaptive interpolation delay**: `clamp(50 ms + 2 × jitter, 40 ms, 200 ms)`, with **slewed** per-frame (±2 ms) and per-entity (±4 ms/snapshot) adjustments. Each proxy also widens its window to cover two observed replication intervals, so 5–20 Hz far entities interpolate instead of snapping.
+- Snapshot acks advance `PlayerSlot::lastAckedSnapshotSeq`, the baseline used for reconciliation and future delta compression; the client only acks a batch when all of its entries were enqueued successfully.
+
+### 6.3 Anti-Abuse & Flood Protection
+
+- **Pre-auth staging (`PendingAuthSlot`, 128 entries):** a `C2S_Hello` allocates a staged challenge, *not* a `PlayerSlot`. Unauthenticated peers can never exhaust the 100-slot lobby. Challenges expire after `pendingAuthTimeoutMs` (5 s) and are cleared on `ENET_EVENT_TYPE_DISCONNECT` so recycled peer pointers cannot inherit stale nonces.
+- **Layered handshake budgets:** payload parsing/version validation happen first; then the **per-peer** control bucket (8/s burst 16); only then the **global CPU backstop** (1000/s burst 2000, sized above the theoretical 100-peer × 8/s ceiling). Global exhaustion answers `S2C_HandshakeAck(RejectedRateLimited)` on the open connection instead of silently dropping. Data-plane packets from unauthenticated peers are simply dropped.
+- **Idle-socket reaping:** staged challenges expire after 5 s and the peer's ENet connection is closed; a hard 15 s staging lifetime cannot be extended by trickling Hello retries. Unauthenticated sockets therefore cannot hold the host's 100 peer slots indefinitely.
+- **Client handshake resilience:** the client re-sends `C2S_Hello` (reliable) while unauthenticated, but pauses retries for 3 s after receiving a challenge so an in-flight challenge/response is never superseded; it never sends inputs/interacts before it has an assigned id.
+- **Dev-key containment:** the public `Chornobyl_Local_Dev_Loopback_Key` fallback is honoured **only for genuine loopback peers** on both the game server and the master server. Remote authentication/registration requires `CHORNOBYL_SERVER_KEY`.
+- **Per-peer datagram budget** (240/s burst 480) drops floods before any parsing/validation work.
+- **Per-peer challenge throttle** (8/s burst 16) and a 3-strike failure limit on `C2S_AuthResponse`.
+- **Anti-replay sequence window** (64-entry bitmap, wrap-safe RFC 1982 serial arithmetic) rejects duplicated/stale `C2S_WeaponFire.shotSequence` values, including across 32-bit wraparound.
+- **Legacy `C2S_Handshake`** (no 3-way challenge) is accepted **only from genuine loopback peers** (`127.0.0.1`/`::1`) with `allowDevLoopback` on. It refuses to re-authenticate an existing/kicked slot, shares the global handshake budget, and can be disabled entirely with `--no-dev-loopback`. Production nodes should run with that flag.
+- **Speed-hack handling:** over-speed inputs are accepted only as a position clamped to the maximum legal step (an honest snap recovers; a teleporter gains no speed), violations are counted at most once per 250 ms and decay after 2 s, and >8 counted violations send `S2C_Disconnect(AntiCheatKick)`. The client exits its network loop on `S2C_Disconnect`/ENet DISCONNECT instead of spinning on a dead peer.
+- **Client input cadence:** local input is capped at ~60 Hz (matching the server tick) rather than one datagram per render frame, so a 240+ FPS client cannot exhaust its own per-peer budget.
+
+### 6.4 Master Server Hardening
+
+- `ServerRegisterReqPacket` now carries `registrationNonce`, `timestampUtcMs` and a 32-byte **HMAC-SHA256** proof over every copied field: `serverName | port | zone | maxPlayers | currentPlayers | matchState | avgTickMs | nonce | timestamp`, verified with a 60 s freshness window. The raw 32-byte name is signed byte-for-byte (full-length names work); all log conversions are precision-bounded (`%.32s`/`%.24s`) so attacker-controlled strings cannot cause OOB reads.
+- **Replay guards:** the master keeps a bounded cache of recently accepted registration nonces and rejects any replay from **any** source address within the window; re-registration must also present a strictly newer timestamp than the endpoint's last accepted one. The public dev key is accepted from loopback only.
+- Heartbeats are **peer-bound**: only the ENet connection that registered a `serverId` may update it. Pruned/disconnected records drop their peer pointer immediately, so a recycled `ENetPeer*` can never re-activate a stale listing.
+- Re-registration preserves a **stable `serverId`** for the same `ip:port` (including after pruning); a different endpoint claiming a freed slot always receives a fresh ID.
+- Matchmaking is **load-aware**: score = fill-ratio × 2 + heartbeat freshness − tick-time penalty. The preferred zone is a hard filter, not a score bonus.
+- Per-peer token buckets rate-limit registration (cost 4), matchmaking (cost 1), and heartbeats (cost 0.5); disconnect cleans the bucket and immediately deactivates bound servers.
+- **Liveness:** the game server retries registration every 3 s while unregistered, and a `ServerHeartbeatResponse(acknowledged=0)` immediately triggers a fresh signed re-registration.
+
+### 6.5 Updated Channel Layout
+
+| Channel | Delivery | New Opcodes |
+| :---: | :--- | :--- |
+| **0** | Reliable / unordered-tel | `C2S_NetworkPing`, `S2C_NetworkPong`, `S2C_NetStats`, `S2C_Disconnect` |
+| **1** | Unreliable sequenced | `S2C_PlayerStateBatch`, `C2S_ClientAck` |
+| **2** | Reliable ordered | unchanged combat/loot/zone events |
+
+### 6.6 Verification
+
+```bash
+ctest --test-dir build --output-on-failure
+./build/bin/server/ChornobylTestBot --wall-test
+./build/bin/server/ChornobylTestBot --benchmark-ticks 600 --bots 100
+```
+
+Passing criteria: `TestNetworkQos` (window/bucket/RTT/priority/batch/HMAC), `TestNetcodeLoopback` (2-client auth → batched sync → ack → pong → flood-drop), and the 100-bot p99 tick budget (< 16.6 ms).

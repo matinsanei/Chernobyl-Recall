@@ -31,6 +31,21 @@ struct ServerConfig {
     bool     allowDevLoopback     = true;
     std::array<char, 64> masterHost{};
     bool     enableMasterRegistration = false;
+
+    // -------------------------------------------------------------------------
+    // Netcode QoS / anti-abuse tuning
+    // -------------------------------------------------------------------------
+    uint16_t packetsPerSecPerClient      = 240;  // Authenticated datagram budget
+    uint16_t packetBurstPerClient        = 480;
+    uint16_t handshakesPerSec            = 1000; // Global pre-auth backstop (per-peer throttled first)
+    uint16_t handshakeBurst              = 2000;
+    uint32_t pendingAuthCapacity         = 128;  // Max concurrent pre-auth peers
+    uint32_t pendingAuthTimeoutMs        = 5000; // Reap idle challenges
+    uint32_t pendingAuthLifetimeMs       = 15000; // Hard cap: no Hello refresh extends this
+    uint16_t maxSnapshotEntriesPerBatch  = static_cast<uint16_t>(net::kSnapshotBatchMaxEntries);
+    uint16_t maxSnapshotBytesPerTick     = 1000; // Per-observer MTU/budget guard
+    uint32_t netStatsIntervalMs          = 2000;
+    uint16_t maxSpeedViolationsBeforeKick = 8;
 };
 
 /// Pre-allocated per-player simulation state (zero heap allocations).
@@ -73,7 +88,41 @@ struct PlayerSlot {
 
     // Speed-hack sanity check
     uint64_t lastTransformTimeMs = 0;
+    uint64_t lastViolationMs     = 0;
     uint32_t speedViolations     = 0;
+
+    // -------------------------------------------------------------------------
+    // Netcode QoS / telemetry state
+    // -------------------------------------------------------------------------
+    net::SequenceWindow reliableWindow{}; // C2S_WeaponFire anti-replay
+    net::TokenBucket    packetBucket{};
+    net::RttEstimator   rtt{};
+    uint32_t lastAckedSnapshotSeq      = 0;
+    uint32_t lastSentSnapshotSeq       = 0;
+    uint32_t clientReportedRttMs       = 0;
+    uint16_t clientReportedLossPermille = 0;
+    uint32_t lastDamageTick            = 0;
+    uint32_t droppedDatagrams          = 0;
+    uint32_t snapshotsSent             = 0;
+    uint32_t txBytesWindow             = 0;
+    uint32_t txBytesPerSec             = 0;
+    uint64_t sessionSalt               = 0;
+    uint64_t authTimeMs                = 0;
+};
+
+/// Pre-authentication staging entry: a challenge is issued and tracked here
+/// without consuming a player slot, preventing unauthenticated slot exhaustion.
+struct PendingAuthSlot {
+    bool                    active             = false;
+    ENetPeer*               peer               = nullptr;
+    std::array<uint8_t, 16> challengeNonce{};
+    std::array<uint8_t, 32> moduleIntegrityDigest{};
+    std::array<char, 24>    callsign{};
+    uint32_t                clientBuildId      = 0;
+    uint64_t                challengeIssuedMs  = 0;
+    uint64_t                stagingStartedMs   = 0; // Never refreshed by retries
+    uint8_t                 failedAttempts     = 0;
+    net::TokenBucket        bucket{}; // Handshake control (Hello/AuthResponse)
 };
 
 /// Authoritative Emission safe-zone state machine.
@@ -132,18 +181,32 @@ private:
     void handlePlayerInput(PlayerSlot& player, std::span<const std::byte> datagram, const net::PacketHeader& header) noexcept;
     void handleWeaponFire(PlayerSlot& player, std::span<const std::byte> datagram, const net::PacketHeader& header) noexcept;
     void handleLootInteract(PlayerSlot& player, std::span<const std::byte> datagram, const net::PacketHeader& header) noexcept;
+    void handleNetworkPing(PlayerSlot& player, std::span<const std::byte> datagram, const net::PacketHeader& header) noexcept;
+    void handleClientAck(PlayerSlot& player, std::span<const std::byte> datagram, const net::PacketHeader& header) noexcept;
+
+    // Pre-auth staging (anti slot-exhaustion / handshake flood)
+    [[nodiscard]] PendingAuthSlot* findPendingByPeer(const ENetPeer* peer) noexcept;
+    [[nodiscard]] PendingAuthSlot* allocatePending(ENetPeer* peer, uint64_t nowMs) noexcept;
+    void expirePendingAuths(uint64_t nowMs) noexcept;
+    void clearPending(PendingAuthSlot& pending) noexcept;
 
     void sendInitialLootToPeer(ENetPeer* peer) noexcept;
     void sendLoadoutSync(const PlayerSlot& player) noexcept;
 
     void stepMatchLifecycle() noexcept;
     void stepStaminaAndZone(float dtSec) noexcept;
-    void broadcastPlayerStates() noexcept;
+    void broadcastSnapshotBatches(float dtSec) noexcept;
+    void sendStateBatchTo(PlayerSlot& observer, std::span<const net::S2C_PlayerStatePacket> entries, uint32_t snapshotSeq) noexcept;
+    void sendNetStats(PlayerSlot& player, uint64_t nowMs) noexcept;
     void broadcastEmissionZone() noexcept;
     void broadcastMatchState() noexcept;
+    void kickPlayer(PlayerSlot& player, net::DisconnectReason reason) noexcept;
 
     template <net::WirePacket PayloadT>
     void sendPacket(ENetPeer* peer, net::PacketType type, net::NetworkChannel channel, const PayloadT& payload) noexcept;
+
+    template <net::WirePacket PayloadT>
+    void sendPacketRaw(ENetPeer* peer, net::PacketType type, net::NetworkChannel channel, const PayloadT& payload, bool reliable) noexcept;
 
     template <net::WirePacket PayloadT>
     void broadcastPacket(net::PacketType type, net::NetworkChannel channel, const PayloadT& payload) noexcept;
@@ -172,6 +235,7 @@ private:
     std::array<PlayerHitboxSnapshot, net::kMaxLobbyPlayers> snapshotScratch_{};
     EmissionZoneManager emission_{};
     std::array<uint8_t, 32> serverAuthKey_{};
+    bool                usingDevKey_            = false;
     net::MatchState     matchState_             = net::MatchState::Lobby;
     uint16_t            activePlayers_          = 0;
     uint16_t            alivePlayers_           = 0;
@@ -179,10 +243,25 @@ private:
     uint32_t            txSequence_             = 0;
     float               emissionBroadcastAccum_ = 0.0f;
 
+    // Netcode QoS state (fixed capacity, zero-allocation)
+    std::array<PendingAuthSlot, 128> pendingAuths_{};
+    std::array<float, net::kMaxLobbyPlayers * net::kMaxLobbyPlayers> interestPriority_{};
+    net::TokenBucket  handshakeBucket_{};
+    net::PrioritySelection batchSelection_{};
+    std::array<net::S2C_PlayerStatePacket, net::kSnapshotBatchMaxEntries> batchEntries_{};
+    uint32_t snapshotSeq_       = 0;
+    uint32_t txBytesWindow_     = 0;
+    float    netStatsAccumSec_  = 0.0f;
+    float    tickTimeAccumMs_   = 0.0f;
+    uint32_t tickTimeSamples_   = 0;
+    float    avgTickTimeMs_     = 16.66f;
+
     // Master server state
     ENetPeer* masterPeer_             = nullptr;
     uint32_t  assignedMasterServerId_ = 0;
     float     masterHeartbeatTimer_   = 0.0f;
+    float     masterReconnectTimer_   = 0.0f;
+    float     masterRegisterRetryTimer_ = 0.0f;
     bool      masterConnected_        = false;
     bool      masterRegistered_       = false;
 };

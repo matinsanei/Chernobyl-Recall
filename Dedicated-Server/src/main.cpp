@@ -31,6 +31,10 @@ void parseArgs(int argc, char** argv, chornobyl::server::ServerConfig& cfg) {
             const char* hostStr = argv[++i];
             std::snprintf(cfg.masterHost.data(), cfg.masterHost.size(), "%s", hostStr);
             cfg.enableMasterRegistration = true;
+        } else if (std::strcmp(argv[i], "--no-dev-loopback") == 0) {
+            cfg.allowDevLoopback = false;
+        } else if (std::strcmp(argv[i], "--dev-loopback") == 0) {
+            cfg.allowDevLoopback = true;
         }
     }
 }

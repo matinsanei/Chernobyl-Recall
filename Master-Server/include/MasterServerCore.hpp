@@ -5,6 +5,7 @@
 // Coordinates 10+ concurrent 100-player game servers with zero heap allocations in hot paths.
 
 #include "MasterServerPackets.hpp"
+#include "NetcodeQos.hpp"
 
 #include <enet/enet.h>
 
@@ -26,8 +27,25 @@ struct GameServerRecord {
     net::MatchState      matchState         = net::MatchState::Lobby;
     float                avgTickMs          = 16.66f;
     uint64_t             lastHeartbeatUtcMs = 0;
+    uint64_t             lastRegistrationTimestampMs = 0; // Replay guard
+    ENetPeer*            peer               = nullptr; // Bound owner (anti-spoof)
     bool                 active             = false;
     std::array<char, 32> serverName{};
+};
+
+/// Per-peer token bucket so a single socket cannot flood registration or
+/// matchmaking endpoints. Fixed-capacity, zero-allocation.
+struct PeerRateEntry {
+    ENetPeer*        peer       = nullptr;
+    uint64_t         lastSeenMs = 0;
+    net::TokenBucket bucket{};
+};
+
+/// Recently accepted registration nonces, so a sniffed registration cannot be
+/// replayed from any source address within the freshness window.
+struct SeenRegistrationNonce {
+    uint64_t nonce  = 0;
+    uint64_t seenMs = 0;
 };
 
 class MasterServerCore {
@@ -52,6 +70,11 @@ private:
 
     void pruneDeadServers(uint64_t nowUtcMs) noexcept;
 
+    [[nodiscard]] bool allowPeer(ENetPeer* peer, uint64_t nowMs, float cost) noexcept;
+    void forgetPeer(ENetPeer* peer) noexcept;
+    [[nodiscard]] bool registrationNonceReplayed(uint64_t nonce, uint64_t nowMs) const noexcept;
+    void rememberRegistrationNonce(uint64_t nonce, uint64_t nowMs) noexcept;
+
     ENetHost* host_ = nullptr;
     std::atomic<bool> running_{false};
     uint32_t nextServerId_ = 1000;
@@ -59,8 +82,12 @@ private:
     uint64_t nextTicketId_ = 0xABCD0001ULL;
 
     std::array<GameServerRecord, kMaxRegisteredServers> servers_{};
+    std::array<PeerRateEntry, 256> peerRates_{};
+    std::array<SeenRegistrationNonce, 256> seenRegistrationNonces_{};
+    std::size_t registrationNonceCursor_ = 0;
     std::array<std::byte, net::kMaxPacketBytes> txBuffer_{};
     std::array<uint8_t, 32> masterAuthKey_{};
+    bool usingDevKey_ = false;
 };
 
 } // namespace chornobyl::master
