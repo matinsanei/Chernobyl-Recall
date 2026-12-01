@@ -114,6 +114,9 @@ public:
     [[nodiscard]] const EmissionZoneManager& emissionZone() const noexcept { return emission_; }
     [[nodiscard]] const LootManager& lootManager() const noexcept { return lootManager_; }
     [[nodiscard]] const SpatialWorld& spatialWorld() const noexcept { return spatialWorld_; }
+    [[nodiscard]] const PlayerSlot* getPlayerSlot(uint16_t playerId) const noexcept {
+        return (playerId < net::kMaxLobbyPlayers) ? &players_[playerId] : nullptr;
+    }
 
     [[nodiscard]] static uint64_t currentUtcMs() noexcept;
 

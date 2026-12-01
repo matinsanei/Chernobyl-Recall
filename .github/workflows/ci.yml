@@ -1,0 +1,80 @@
+name: Chornobyl Recall CI
+
+on:
+  push:
+    branches: [ main ]
+  pull_request:
+    branches: [ main ]
+
+jobs:
+  linux-gcc-ctest:
+    name: Linux GCC 20 (-Werror + CTest + 100-Bot Benchmark)
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Configure CMake
+        run: >
+          cmake -B build
+          -DCMAKE_BUILD_TYPE=Release
+          -DCHORNOBYL_BUILD_SERVER=ON
+          -DCHORNOBYL_BUILD_MASTER_SERVER=ON
+          -DCHORNOBYL_BUILD_LAUNCHER=ON
+          -DCHORNOBYL_BUILD_TESTS=ON
+
+      - name: Build All Targets
+        run: cmake --build build -j$(nproc)
+
+      - name: Run CTest Suite (9 Suites)
+        run: ctest --test-dir build --output-on-failure
+
+      - name: Run Spatial BVH & LagCompensator Self-Tests
+        run: ./build/bin/server/ChornobylTestBot --wall-test
+
+      - name: Run 100-Player 60Hz Combat+Movement Tick Benchmark
+        run: ./build/bin/server/ChornobylTestBot --benchmark-ticks 600 --bots 100
+
+  linux-tsan:
+    name: Linux ThreadSanitizer (SPSC LockFreeRingBuffer)
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Configure with TSan
+        run: >
+          cmake -B build-tsan
+          -DCMAKE_BUILD_TYPE=RelWithDebInfo
+          -DENABLE_TSAN=ON
+          -DCHORNOBYL_BUILD_TESTS=ON
+          -DCHORNOBYL_BUILD_SERVER=OFF
+          -DCHORNOBYL_BUILD_MASTER_SERVER=OFF
+          -DCHORNOBYL_BUILD_LAUNCHER=OFF
+
+      - name: Build TestClientConcurrency
+        run: cmake --build build-tsan --target TestClientConcurrency -j$(nproc)
+
+      - name: Run 10M-Op SPSC Stress Test under TSan
+        run: ./build-tsan/bin/tests/TestClientConcurrency
+
+  windows-msvc:
+    name: Windows MSVC (/W4 /WX + Client-Mod DLL + CTest)
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Configure CMake (Visual Studio 17 2022 x64)
+        run: >
+          cmake -B build
+          -G "Visual Studio 17 2022"
+          -A x64
+          -DCHORNOBYL_BUILD_SERVER=ON
+          -DCHORNOBYL_BUILD_MASTER_SERVER=ON
+          -DCHORNOBYL_BUILD_LAUNCHER=ON
+          -DCHORNOBYL_BUILD_CLIENT_MOD=ON
+          -DCHORNOBYL_BUILD_TESTS=ON
+
+      - name: Build All Targets (Release, /W4 /WX)
+        run: cmake --build build --config Release -j
+
+      - name: Run CTest Suite (Release)
+        run: ctest --test-dir build -C Release --output-on-failure

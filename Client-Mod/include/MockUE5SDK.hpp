@@ -20,6 +20,18 @@ enum class LoopAction {
     Continue = 0,
     Break    = 1,
 };
+
+class CppUserModBase {
+public:
+    virtual ~CppUserModBase() = default;
+    virtual void on_unreal_init() {}
+    virtual void on_update() {}
+
+    const wchar_t* ModName        = nullptr;
+    const wchar_t* ModVersion     = nullptr;
+    const wchar_t* ModDescription = nullptr;
+    const wchar_t* ModAuthors     = nullptr;
+};
 } // namespace RC
 
 namespace RC::Unreal {

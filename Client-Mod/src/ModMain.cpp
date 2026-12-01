@@ -5,8 +5,12 @@
 #include "RemotePlayerManager.hpp"
 #include "SessionProtocol.hpp"
 
+#ifdef USE_LIVE_DUMPER7_SDK
 #include <Mod/CppUserModBase.hpp>
 #include <Unreal/UObjectGlobals.hpp>
+#else
+#include "MockUE5SDK.hpp"
+#endif
 
 #include <enet/enet.h>
 

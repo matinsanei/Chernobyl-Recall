@@ -402,20 +402,149 @@ void sendAuthResponse(
     return ok;
 }
 
-[[nodiscard]] bool runServerTickBenchmark(uint32_t benchmarkTicks) noexcept {
+[[nodiscard]] bool runServerTickBenchmark(uint32_t benchmarkTicks, std::size_t numBots) noexcept {
+    if (enet_initialize() != 0) {
+        std::fprintf(stderr, "[TickBench] Failed to initialize ENet.\n");
+        return false;
+    }
+
     ServerConfig cfg{};
     cfg.port       = 17990;
     cfg.tickRateHz = 60;
     auto server = std::make_unique<ServerCore>(cfg);
     if (!server->initialize()) {
         std::fprintf(stderr, "[TickBench] Failed to initialize in-process ServerCore.\n");
+        enet_deinitialize();
         return false;
+    }
+
+    ENetAddress serverAddr{};
+    enet_address_set_host(&serverAddr, "127.0.0.1");
+    serverAddr.port = cfg.port;
+
+    const std::size_t activeBotCount = std::min<std::size_t>(numBots, kMaxLobbyPlayers);
+    std::vector<BotClient> bots(activeBotCount);
+    for (std::size_t i = 0; i < activeBotCount; ++i) {
+        bots[i].id   = static_cast<uint16_t>(i);
+        bots[i].pos  = {static_cast<float>((i % 10) * 400), static_cast<float>((i / 10) * 400), 0.0f};
+        bots[i].host = enet_host_create(nullptr, 1, kChannelCount, 0, 0);
+        if (bots[i].host == nullptr) {
+            server->shutdown();
+            enet_deinitialize();
+            return false;
+        }
+        bots[i].peer = enet_host_connect(bots[i].host, &serverAddr, kChannelCount, 0);
+        if (bots[i].peer == nullptr) {
+            server->shutdown();
+            enet_deinitialize();
+            return false;
+        }
+    }
+
+    std::array<std::byte, kMaxPacketBytes> txBuf{};
+    auto pumpBotsOnce = [&](bool sendGameplayLoad, uint32_t tickIdx) noexcept {
+        for (auto& bot : bots) {
+            ENetEvent ev{};
+            while (enet_host_service(bot.host, &ev, 0) > 0) {
+                if (ev.type == ENET_EVENT_TYPE_CONNECT) {
+                    bot.connected = true;
+                    sendHello(bot, txBuf);
+                } else if (ev.type == ENET_EVENT_TYPE_RECEIVE) {
+                    const std::span<const std::byte> datagram(
+                        reinterpret_cast<const std::byte*>(ev.packet->data),
+                        ev.packet->dataLength
+                    );
+                    if (const auto hdr = parseHeader(datagram)) {
+                        if (hdr->type == PacketType::S2C_AuthChallenge) {
+                            if (const auto ch = parsePayload<S2C_AuthChallengePacket>(datagram, *hdr)) {
+                                sendAuthResponse(bot, *ch, txBuf);
+                            }
+                        } else if (hdr->type == PacketType::S2C_HandshakeAck) {
+                            if (const auto ack = parsePayload<S2C_HandshakeAckPacket>(datagram, *hdr)) {
+                                if (ack->status == HandshakeStatus::Accepted) {
+                                    bot.authenticated = true;
+                                    bot.assignedId    = ack->assignedPlayerId;
+                                }
+                            }
+                        }
+                    }
+                    enet_packet_destroy(ev.packet);
+                }
+            }
+
+            if (sendGameplayLoad && bot.authenticated) {
+                bot.yawDeg = std::fmod(bot.yawDeg + 4.5f, 360.0f);
+                const float rad   = bot.yawDeg * 0.0174532925f;
+                const float speed = 600.0f;
+                const float dt    = 1.0f / 60.0f;
+                bot.pos.x += std::cos(rad) * speed * dt;
+                bot.pos.y += std::sin(rad) * speed * dt;
+
+                const C2S_PlayerInputPacket input{
+                    .inputSequence    = ++bot.inputSeq,
+                    .clientTick       = bot.inputSeq,
+                    .position         = {bot.pos.x, bot.pos.y, bot.pos.z},
+                    .velocity         = quantizeVelocity(std::cos(rad) * speed, std::sin(rad) * speed, 0.0f),
+                    .yawQuantized     = quantizeYaw(bot.yawDeg),
+                    .pitchQuantized   = quantizePitch(0.0f),
+                    .stanceFlags      = static_cast<uint16_t>(FLAG_GROUNDED | FLAG_SPRINTING),
+                    .currentStamina   = 80,
+                    .slidePhase       = 0,
+                    .equippedWeaponId = 101,
+                };
+                const std::size_t inBytes = serializePacket(
+                    txBuf, PacketType::C2S_PlayerInput, NetworkChannel::Movement, ++bot.txSeq, currentUtcMs(), input
+                );
+                if (inBytes > 0) {
+                    if (ENetPacket* pkt = enet_packet_create(txBuf.data(), inBytes, 0)) {
+                        enet_peer_send(bot.peer, static_cast<enet_uint8>(NetworkChannel::Movement), pkt);
+                    }
+                }
+
+                // Every 6th tick per bot (~10 shots/sec per bot -> ~1,000 BVH/LagComp raycasts/sec), fire weapon
+                if ((tickIdx + bot.id) % 6 == 0) {
+                    const uint64_t nowMs = currentUtcMs();
+                    const C2S_WeaponFirePacket fire{
+                        .shotSequence            = bot.inputSeq,
+                        .clientTick              = bot.inputSeq,
+                        .weaponId                = 101,
+                        .fireMode                = 0,
+                        .ammoRemaining           = 29,
+                        .muzzleOrigin            = {bot.pos.x, bot.pos.y, bot.pos.z + 140.0f},
+                        .aimDirection            = {std::cos(rad), std::sin(rad), 0.0f},
+                        .clientRenderTimestampMs = (nowMs > 80) ? (nowMs - 80) : nowMs,
+                    };
+                    const std::size_t fireBytes = serializePacket(
+                        txBuf, PacketType::C2S_WeaponFire, NetworkChannel::Gameplay, ++bot.txSeq, nowMs, fire
+                    );
+                    if (fireBytes > 0) {
+                        if (ENetPacket* pkt = enet_packet_create(txBuf.data(), fireBytes, ENET_PACKET_FLAG_RELIABLE)) {
+                            enet_peer_send(bot.peer, static_cast<enet_uint8>(NetworkChannel::Gameplay), pkt);
+                        }
+                    }
+                }
+            }
+        }
+    };
+
+    // Warmup: complete 3-way handshake for all bots
+    for (uint32_t w = 0; w < 60; ++w) {
+        pumpBotsOnce(false, 0);
+        server->tick(1.0f / 60.0f);
+        std::this_thread::sleep_for(std::chrono::milliseconds(2));
+    }
+
+    std::size_t authedBots = 0;
+    for (const auto& b : bots) {
+        if (b.authenticated) ++authedBots;
     }
 
     std::vector<double> tickTimesMs;
     tickTimesMs.reserve(benchmarkTicks);
 
     for (uint32_t t = 0; t < benchmarkTicks; ++t) {
+        pumpBotsOnce(true, t);
+
         const auto t0 = std::chrono::steady_clock::now();
         server->tick(1.0f / 60.0f);
         const auto t1 = std::chrono::steady_clock::now();
@@ -427,11 +556,16 @@ void sendAuthResponse(
     const double p95 = tickTimesMs[(tickTimesMs.size() * 95) / 100];
     const double p99 = tickTimesMs[(tickTimesMs.size() * 99) / 100];
 
-    const bool ok = (p99 < 16.6);
-    std::printf("[TickBench] %u ticks | p50=%.4fms | p95=%.4fms | p99=%.4fms (budget < 16.6ms): %s\n",
-                benchmarkTicks, p50, p95, p99, ok ? "PASS" : "FAIL");
+    const bool ok = (authedBots == activeBotCount) && (p99 < 16.6);
+    std::printf("[TickBench] %u ticks (%zu/%zu active bots, 60Hz combat+movement) | p50=%.4fms | p95=%.4fms | p99=%.4fms (budget < 16.6ms): %s\n",
+                benchmarkTicks, authedBots, activeBotCount, p50, p95, p99, ok ? "PASS" : "FAIL");
 
+    for (auto& bot : bots) {
+        if (bot.peer != nullptr) enet_peer_disconnect_now(bot.peer, 0);
+        if (bot.host != nullptr) enet_host_destroy(bot.host);
+    }
     server->shutdown();
+    enet_deinitialize();
     return ok;
 }
 
@@ -458,7 +592,7 @@ int main(int argc, char** argv) {
     }
 
     if (benchmarkTicks > 0) {
-        return runServerTickBenchmark(benchmarkTicks) ? 0 : 1;
+        return runServerTickBenchmark(benchmarkTicks, numBots) ? 0 : 1;
     }
 
     // Always run offline wall-occlusion & lag-compensation unit tests first
