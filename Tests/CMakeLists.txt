@@ -76,3 +76,27 @@ chornobyl_add_test(TestMasterAndSecurity
 )
 target_include_directories(TestMasterAndSecurity PRIVATE $<$<BOOL:${enet_SOURCE_DIR}>:${enet_SOURCE_DIR}/include>)
 target_link_libraries(TestMasterAndSecurity PRIVATE enet)
+
+# Phase D (Tasks 11 & 12): Launcher Auto-Installer & 3D Lobby/Loadout Tests
+chornobyl_add_test(TestLauncherAndInstaller
+    TestLauncherAndInstaller.cpp
+    "${CMAKE_SOURCE_DIR}/Launcher-AntiCheat/Launcher/src/GameLocator.cpp"
+    "${CMAKE_SOURCE_DIR}/Launcher-AntiCheat/Launcher/src/ModInstaller.cpp"
+    "${CMAKE_SOURCE_DIR}/Launcher-AntiCheat/Launcher/src/ServerBrowserClient.cpp"
+    "${CMAKE_SOURCE_DIR}/Launcher-AntiCheat/Launcher/src/GameLauncherBridge.cpp"
+    "${CMAKE_SOURCE_DIR}/Launcher-AntiCheat/Launcher/src/LauncherUIHost.cpp"
+)
+target_include_directories(TestLauncherAndInstaller PRIVATE
+    "${CMAKE_SOURCE_DIR}/Launcher-AntiCheat/Launcher/include"
+    "${CMAKE_SOURCE_DIR}/Launcher-AntiCheat/KernelDriver"
+    $<$<BOOL:${enet_SOURCE_DIR}>:${enet_SOURCE_DIR}/include>
+)
+target_link_libraries(TestLauncherAndInstaller PRIVATE enet)
+if(WIN32)
+    target_link_libraries(TestLauncherAndInstaller PRIVATE ws2_32 winmm)
+endif()
+
+chornobyl_add_test(TestLobbyAndLoadout
+    TestLobbyAndLoadout.cpp
+    "${CMAKE_SOURCE_DIR}/Client-Mod/src/LobbyLoadoutManager.cpp"
+)

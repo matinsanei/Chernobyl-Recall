@@ -67,6 +67,7 @@ jobs:
           cmake -B build
           -G "Visual Studio 17 2022"
           -A x64
+          -DBUILD_KERNEL_DRIVER=OFF
           -DCHORNOBYL_BUILD_SERVER=ON
           -DCHORNOBYL_BUILD_MASTER_SERVER=ON
           -DCHORNOBYL_BUILD_LAUNCHER=ON
