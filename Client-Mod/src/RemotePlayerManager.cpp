@@ -24,7 +24,10 @@ struct UeRotator {
 
 } // namespace
 
-void RemotePlayerManager::onPlayerStateReceived(const net::S2C_PlayerStatePacket& state) noexcept {
+void RemotePlayerManager::onPlayerStateReceived(
+    uint64_t serverTimestampMs,
+    const net::S2C_PlayerStatePacket& state) noexcept
+{
     if (state.playerId == net::kInvalidPlayerId || state.playerId == localPlayerId_ ||
         state.playerId >= net::kMaxLobbyPlayers)
     {
@@ -35,39 +38,34 @@ void RemotePlayerManager::onPlayerStateReceived(const net::S2C_PlayerStatePacket
     if (!proxy.active) {
         proxy.active   = true;
         proxy.playerId = state.playerId;
-        proxy.prevPos  = state.position;
-        proxy.targetPos = state.position;
+        proxy.interpolator.reset();
         spawnProxyActor(proxy);
-    } else {
-        proxy.prevPos   = proxy.targetPos;
-        proxy.targetPos = state.position;
     }
 
-    proxy.targetYawDeg = net::dequantizeYaw(state.yawQuantized);
-    proxy.interpAlpha  = 0.0f;
-    proxy.stanceFlags  = state.stanceFlags;
-
-    if (proxy.equippedWeaponId != state.equippedWeaponId) {
-        proxy.equippedWeaponId = state.equippedWeaponId;
-        applyEquippedWeaponMesh(proxy, state.equippedWeaponId);
-    }
+    proxy.interpolator.pushSnapshot(serverTimestampMs, state);
 }
 
-void RemotePlayerManager::tickInterpolation(float dtSec) noexcept {
-    constexpr float kSnapshotRateHz = 30.0f;
+void RemotePlayerManager::tickInterpolation(uint64_t renderTimeMs) noexcept {
+    InterpolatedPose pose{};
     for (auto& proxy : proxies_) {
         if (!proxy.active || proxy.actor == nullptr) {
             continue;
         }
 
-        proxy.interpAlpha = std::min(1.0f, proxy.interpAlpha + dtSec * kSnapshotRateHz);
-        const float t = proxy.interpAlpha;
-        const net::Vec3f lerped{
-            proxy.prevPos.x + (proxy.targetPos.x - proxy.prevPos.x) * t,
-            proxy.prevPos.y + (proxy.targetPos.y - proxy.prevPos.y) * t,
-            proxy.prevPos.z + (proxy.targetPos.z - proxy.prevPos.z) * t,
-        };
-        applyTransformAndStance(proxy, lerped);
+        if (!proxy.interpolator.sampleInterpolated(renderTimeMs, pose)) {
+            continue;
+        }
+
+        proxy.targetYawDeg   = pose.yawDeg;
+        proxy.targetPitchDeg = pose.pitchDeg;
+        proxy.stanceFlags    = pose.stanceFlags;
+
+        if (proxy.equippedWeaponId != pose.equippedWeaponId) {
+            proxy.equippedWeaponId = pose.equippedWeaponId;
+            applyEquippedWeaponMesh(proxy, pose.equippedWeaponId);
+        }
+
+        applyTransformAndStance(proxy, pose.position);
     }
 }
 

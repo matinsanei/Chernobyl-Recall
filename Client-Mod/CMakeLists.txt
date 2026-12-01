@@ -36,6 +36,7 @@ add_library(ChornobylClientMod SHARED
     "${CMAKE_CURRENT_SOURCE_DIR}/src/ModMain.cpp"
     "${CMAKE_CURRENT_SOURCE_DIR}/src/MovementController.cpp"
     "${CMAKE_CURRENT_SOURCE_DIR}/src/RemotePlayerManager.cpp"
+    "${CMAKE_CURRENT_SOURCE_DIR}/src/SnapshotInterpolator.cpp"
     "${CMAKE_CURRENT_SOURCE_DIR}/src/LootAndLoadoutBridge.cpp"
 )
 

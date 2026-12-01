@@ -1,6 +1,7 @@
 #pragma once
 
 #include "NetworkPackets.hpp"
+#include "SnapshotInterpolator.hpp"
 
 #include <array>
 #include <cstdint>
@@ -15,24 +16,23 @@ struct RemotePlayerProxy {
     bool                  active           = false;
     uint16_t              playerId         = net::kInvalidPlayerId;
     RC::Unreal::UObject*  actor            = nullptr;
-    net::Vec3f            prevPos{};
-    net::Vec3f            targetPos{};
+    SnapshotInterpolator  interpolator{};
     float                 targetYawDeg     = 0.0f;
-    float                 interpAlpha      = 1.0f;
+    float                 targetPitchDeg   = 0.0f;
     uint16_t              stanceFlags      = net::FLAG_NONE;
     uint16_t              equippedWeaponId = 0;
 };
 
-/// Manages up to 100 remote proxy BP_Stalker2Character_C actors with snapshot interpolation.
+/// Manages up to 100 remote proxy BP_Stalker2Character_C actors with 50ms snapshot interpolation.
 class RemotePlayerManager {
 public:
     void setLocalPlayerId(uint16_t id) noexcept { localPlayerId_ = id; }
 
     /// Ingests an authoritative S2C_PlayerStatePacket on the Unreal Game Thread.
-    void onPlayerStateReceived(const net::S2C_PlayerStatePacket& state) noexcept;
+    void onPlayerStateReceived(uint64_t serverTimestampMs, const net::S2C_PlayerStatePacket& state) noexcept;
 
     /// Smoothly interpolates all active remote proxies every Unreal frame (zero heap allocations).
-    void tickInterpolation(float dtSec) noexcept;
+    void tickInterpolation(uint64_t renderTimeMs) noexcept;
 
 private:
     void spawnProxyActor(RemotePlayerProxy& proxy) noexcept;

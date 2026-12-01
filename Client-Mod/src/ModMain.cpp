@@ -60,13 +60,15 @@ public:
         lastGameTick_ = now;
         hasLastTick_  = true;
 
-        // 1. Drain inbound network state from lock-free ring buffers on Game Thread
-        net::S2C_PlayerStatePacket playerState{};
+        // 1. Drain inbound network state from lock-free SPSC ring buffers on Game Thread
+        const uint64_t nowUtcMs = currentUtcMs();
+
+        TimestampedPlayerState playerState{};
         while (rxPlayerStates_.pop(playerState)) {
-            if (playerState.playerId == localPlayerId_.load(std::memory_order_relaxed)) {
-                movement_.syncAuthoritativeStamina(playerState.currentStamina);
+            if (playerState.packet.playerId == localPlayerId_.load(std::memory_order_relaxed)) {
+                movement_.syncAuthoritativeStamina(playerState.packet.currentStamina);
             } else {
-                remotePlayers_.onPlayerStateReceived(playerState);
+                remotePlayers_.onPlayerStateReceived(playerState.serverTimestampMs, playerState.packet);
             }
         }
 
@@ -85,7 +87,19 @@ public:
             lootBridge_.onLoadoutSync(loadoutSync);
         }
 
-        // 2. Step local Tactical Slide / Slide Cancel & Remote Player interpolation
+        net::S2C_HitConfirmPacket hitConfirm{};
+        while (rxHitConfirms_.pop(hitConfirm)) {
+            // TODO: [VERIFY_DUMPER7_PROPERTY_NAME] Trigger hitmarker / elimination HUD event on Game Thread
+            (void)hitConfirm;
+        }
+
+        net::S2C_EmissionZonePacket emissionZone{};
+        while (rxEmissionZones_.pop(emissionZone)) {
+            // TODO: [VERIFY_DUMPER7_PROPERTY_NAME] Update Emission Zone shader/HUD material parameter on Game Thread
+            (void)emissionZone;
+        }
+
+        // 2. Step local Tactical Slide / Slide Cancel & Remote Player 50ms Snapshot Interpolation
 #ifdef _WIN32
         const bool sprintKey = (GetAsyncKeyState(VK_LSHIFT) & 0x8000) != 0;
         const bool crouchKey = (GetAsyncKeyState(VK_LCONTROL) & 0x8000) != 0 || (GetAsyncKeyState('C') & 0x8000) != 0;
@@ -96,7 +110,7 @@ public:
 #endif
 
         movement_.tick(dtSec, sprintKey, crouchKey, jumpKey);
-        remotePlayers_.tickInterpolation(dtSec);
+        remotePlayers_.tickInterpolation(nowUtcMs);
 
         // 3. Enqueue local input packet for ENet network thread
         const auto& sample = movement_.latestSample();
@@ -242,7 +256,17 @@ private:
                                 break;
                             case net::PacketType::S2C_PlayerState:
                                 if (const auto st = net::parsePayload<net::S2C_PlayerStatePacket>(dgram, *hdr)) {
-                                    (void)rxPlayerStates_.push(*st);
+                                    (void)rxPlayerStates_.push(TimestampedPlayerState{hdr->timestampMs, *st});
+                                }
+                                break;
+                            case net::PacketType::S2C_HitConfirm:
+                                if (const auto hc = net::parsePayload<net::S2C_HitConfirmPacket>(dgram, *hdr)) {
+                                    (void)rxHitConfirms_.push(*hc);
+                                }
+                                break;
+                            case net::PacketType::S2C_EmissionZone:
+                                if (const auto ez = net::parsePayload<net::S2C_EmissionZonePacket>(dgram, *hdr)) {
+                                    (void)rxEmissionZones_.push(*ez);
                                 }
                                 break;
                             case net::PacketType::S2C_LootSpawnBatch:
@@ -299,14 +323,21 @@ private:
         enet_deinitialize();
     }
 
+    struct TimestampedPlayerState {
+        uint64_t                   serverTimestampMs = 0;
+        net::S2C_PlayerStatePacket packet{};
+    };
+
     MovementController    movement_{};
     RemotePlayerManager   remotePlayers_{};
     LootAndLoadoutBridge  lootBridge_{};
 
-    LockFreeRingBuffer<net::S2C_PlayerStatePacket, 256>     rxPlayerStates_{};
+    LockFreeRingBuffer<TimestampedPlayerState, 256>         rxPlayerStates_{};
     LockFreeRingBuffer<net::S2C_LootSpawnBatchPacket, 32>   rxLootBatches_{};
     LockFreeRingBuffer<net::S2C_LootStateUpdatePacket, 128> rxLootUpdates_{};
     LockFreeRingBuffer<net::S2C_LoadoutSyncPacket, 32>      rxLoadoutSyncs_{};
+    LockFreeRingBuffer<net::S2C_HitConfirmPacket, 64>       rxHitConfirms_{};
+    LockFreeRingBuffer<net::S2C_EmissionZonePacket, 16>     rxEmissionZones_{};
     LockFreeRingBuffer<net::C2S_PlayerInputPacket, 64>      txInputs_{};
     LockFreeRingBuffer<net::C2S_LootInteractPacket, 16>     txLootInteracts_{};
 

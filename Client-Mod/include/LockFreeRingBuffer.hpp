@@ -6,9 +6,9 @@
 
 namespace chornobyl::client {
 
-/// Wait-free Single-Producer / Single-Consumer (SPSC) ring buffer.
+/// Cache-line-aligned, wait-free Single-Producer / Single-Consumer (SPSC) ring buffer.
 /// Used to pass packets safely between the ENet network thread and Unreal Game Thread
-/// with zero dynamic heap allocations and zero mutex contention.
+/// with zero dynamic heap allocations, zero mutex contention, and zero false sharing.
 template <typename T, std::size_t Capacity>
 class LockFreeRingBuffer {
     static_assert((Capacity & (Capacity - 1)) == 0, "Capacity must be a power of 2");
@@ -35,10 +35,14 @@ public:
         return true;
     }
 
+    [[nodiscard]] bool empty() const noexcept {
+        return tail_.load(std::memory_order_acquire) == head_.load(std::memory_order_acquire);
+    }
+
 private:
-    std::array<T, Capacity>  buffer_{};
-    std::atomic<std::size_t> head_{0};
-    std::atomic<std::size_t> tail_{0};
+    alignas(64) std::atomic<std::size_t> head_{0};
+    alignas(64) std::atomic<std::size_t> tail_{0};
+    alignas(64) std::array<T, Capacity>  buffer_{};
 };
 
 } // namespace chornobyl::client
