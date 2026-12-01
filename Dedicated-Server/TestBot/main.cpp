@@ -1,3 +1,4 @@
+#include "LagCompensator.hpp"
 #include "MasterServerPackets.hpp"
 #include "NetworkPackets.hpp"
 #include "SpatialWorld.hpp"
@@ -39,27 +40,67 @@ struct BotClient {
     uint32_t  txSeq         = 0;
     net::Vec3f pos{0.0f, 0.0f, 0.0f};
     float     yawDeg        = 0.0f;
+    std::array<uint8_t, 32> moduleDigest{};
 };
+
+[[nodiscard]] std::array<uint8_t, 32> testSessionAuthKey() noexcept {
+    std::array<uint8_t, 32> key{};
+    if (const char* envKey = std::getenv("CHORNOBYL_SERVER_KEY")) {
+        const std::size_t len = (std::strlen(envKey) < key.size()) ? std::strlen(envKey) : key.size();
+        std::memcpy(key.data(), envKey, len);
+    } else {
+        constexpr const char kDevKey[] = "Chornobyl_Local_Dev_Loopback_Key";
+        std::memcpy(key.data(), kDevKey, sizeof(kDevKey) - 1);
+    }
+    return key;
+}
 
 [[nodiscard]] uint64_t currentUtcMs() noexcept {
     const auto now = std::chrono::system_clock::now().time_since_epoch();
     return static_cast<uint64_t>(std::chrono::duration_cast<std::chrono::milliseconds>(now).count());
 }
 
-void sendHandshake(BotClient& bot, std::array<std::byte, kMaxPacketBytes>& txBuf) noexcept {
+void sendHello(BotClient& bot, std::array<std::byte, kMaxPacketBytes>& txBuf) noexcept {
     const uint64_t nowMs = currentUtcMs();
-    const uint64_t nonce = 0x100000ULL + bot.id;
 
-    C2S_HandshakePacket req{};
-    req.clientBuildId      = 1;
-    req.clientTickRate     = 60;
-    req.timestampUtcMs     = nowMs;
-    req.sessionNonce       = nonce;
-    req.dynamicSessionHash = computeDynamicSessionHash(nowMs, nonce, req.clientBuildId);
-    std::snprintf(req.playerCallsign.data(), req.playerCallsign.size(), "Bot_%03u", bot.id);
+    C2S_HelloPacket hello{};
+    hello.protocolVersion       = kProtocolVersion;
+    hello.clientBuildId         = 1;
+    hello.launchTimestampMs     = nowMs;
+    hello.moduleIntegrityDigest = bot.moduleDigest;
+    std::snprintf(hello.playerCallsign.data(), hello.playerCallsign.size(), "Bot_%03u", bot.id);
 
     const std::size_t bytes = serializePacket(
-        txBuf, PacketType::C2S_Handshake, NetworkChannel::Control, ++bot.txSeq, nowMs, req
+        txBuf, PacketType::C2S_Hello, NetworkChannel::Control, ++bot.txSeq, nowMs, hello
+    );
+    if (bytes > 0) {
+        ENetPacket* pkt = enet_packet_create(txBuf.data(), bytes, ENET_PACKET_FLAG_RELIABLE);
+        if (pkt != nullptr) {
+            enet_peer_send(bot.peer, static_cast<enet_uint8>(NetworkChannel::Control), pkt);
+        }
+    }
+}
+
+void sendAuthResponse(
+    BotClient& bot,
+    const S2C_AuthChallengePacket& challenge,
+    std::array<std::byte, kMaxPacketBytes>& txBuf) noexcept
+{
+    const uint64_t nowMs = currentUtcMs();
+    const auto authKey = testSessionAuthKey();
+
+    C2S_AuthResponsePacket resp{};
+    resp.challengeNonce    = challenge.challengeNonce;
+    resp.clientTimestampMs = nowMs;
+    resp.responseSignature = computeAuthChallengeResponse(
+        challenge.challengeNonce,
+        challenge.serverTimestampMs,
+        bot.moduleDigest,
+        authKey
+    );
+
+    const std::size_t bytes = serializePacket(
+        txBuf, PacketType::C2S_AuthResponse, NetworkChannel::Control, ++bot.txSeq, nowMs, resp
     );
     if (bytes > 0) {
         ENetPacket* pkt = enet_packet_create(txBuf.data(), bytes, ENET_PACKET_FLAG_RELIABLE);
@@ -203,7 +244,9 @@ void sendHandshake(BotClient& bot, std::array<std::byte, kMaxPacketBytes>& txBuf
     req.clientBuildId      = 1;
     req.timestampUtcMs     = nowMs;
     req.sessionNonce       = nonce;
-    req.dynamicSessionHash = computeDynamicSessionHash(nowMs, nonce, req.clientBuildId);
+    req.dynamicSessionHash = computeDynamicSessionHash(
+        nowMs, nonce, req.clientBuildId, std::array<uint8_t, 32>{}, testSessionAuthKey()
+    );
     req.preferredZone      = master::MapCropZone::Pripyat;
     std::snprintf(req.playerCallsign.data(), req.playerCallsign.size(), "TestBot_Query");
 
@@ -255,6 +298,67 @@ void sendHandshake(BotClient& bot, std::array<std::byte, kMaxPacketBytes>& txBuf
     return received;
 }
 
+[[nodiscard]] bool runLagCompensatorTest() noexcept {
+    LagCompensator lagComp;
+
+    // Simulate a sliding target moving from X=1000 to X=1500 between t=1000ms and t=1200ms
+    std::array<PlayerHitboxSnapshot, kMaxLobbyPlayers> snap1{};
+    snap1[1] = PlayerHitboxSnapshot{ .active = true, .position = {1000.0f, 0.0f, 0.0f}, .stanceFlags = FLAG_SLIDING };
+    lagComp.recordSnapshot(1000, snap1);
+
+    std::array<PlayerHitboxSnapshot, kMaxLobbyPlayers> snap2{};
+    snap2[1] = PlayerHitboxSnapshot{ .active = true, .position = {1500.0f, 0.0f, 0.0f}, .stanceFlags = FLAG_SLIDING };
+    lagComp.recordSnapshot(1200, snap2);
+
+    // 1. Simulated 100ms latency shot (serverNow=1200ms, clientRenderTimestampMs=1100ms) -> target rewound to X=1250
+    net::Vec3f rewoundPos{};
+    float capsuleHeight = 0.0f;
+    if (!lagComp.getRewoundPlayerPose(1, 1200, 1100, rewoundPos, capsuleHeight)) {
+        std::fprintf(stderr, "[LagTest] FAIL: getRewoundPlayerPose returned false.\n");
+        return false;
+    }
+
+    const bool interpOk = (std::abs(rewoundPos.x - 1250.0f) < 1.0f) &&
+                          (std::abs(capsuleHeight - kSlidingCapsuleHeightCm) < 1.0f);
+    std::printf("[LagTest] 100ms rewind interpolation (X=%.1f, H=%.1f): %s\n",
+                static_cast<double>(rewoundPos.x), static_cast<double>(capsuleHeight),
+                interpOk ? "PASS" : "FAIL");
+    if (!interpOk) return false;
+
+    // 2. Ray at sliding chest height (Z=50cm) aimed at rewound X=1250 -> HIT
+    float hitDist = 0.0f;
+    const bool hitSliding = LagCompensator::rayIntersectsCapsule(
+        {1250.0f, -500.0f, 50.0f}, {0.0f, 1.0f, 0.0f},
+        rewoundPos, capsuleHeight, kPlayerCapsuleRadiusCm, hitDist
+    );
+    std::printf("[LagTest] 100ms-latency shot vs sliding target (Z=50cm): %s\n",
+                hitSliding ? "PASS (hit)" : "FAIL (miss)");
+    if (!hitSliding) return false;
+
+    // 3. Ray at standing head height (Z=160cm) while target is sliding (H=85cm) -> MISS
+    const bool missOverHead = !LagCompensator::rayIntersectsCapsule(
+        {1250.0f, -500.0f, 160.0f}, {0.0f, 1.0f, 0.0f},
+        rewoundPos, capsuleHeight, kPlayerCapsuleRadiusCm, hitDist
+    );
+    std::printf("[LagTest] High shot over sliding hitbox (Z=160cm): %s\n",
+                missOverHead ? "PASS (missed)" : "FAIL (false hit)");
+    if (!missOverHead) return false;
+
+    // 4. Max 250ms rewind clamp test (clientRenderTimestampMs=800ms at serverNow=1200ms -> clamped to 950ms -> X=1000)
+    net::Vec3f clampedPos{};
+    float clampedH = 0.0f;
+    if (!lagComp.getRewoundPlayerPose(1, 1200, 800, clampedPos, clampedH)) {
+        return false;
+    }
+    const bool clampOk = (std::abs(clampedPos.x - 1000.0f) < 1.0f);
+    std::printf("[LagTest] Max 250ms rewind anti-lag-switch clamp: %s\n",
+                clampOk ? "PASS" : "FAIL");
+    if (!clampOk) return false;
+
+    std::printf("[LagTest] All 4 lag compensation tests PASSED.\n");
+    return true;
+}
+
 } // namespace
 
 int main(int argc, char** argv) {
@@ -275,9 +379,13 @@ int main(int argc, char** argv) {
         else if (std::strcmp(argv[i], "--master-host") == 0 && i + 1 < argc) masterHost = argv[++i];
     }
 
-    // Always run offline wall-occlusion unit tests first
+    // Always run offline wall-occlusion & lag-compensation unit tests first
     if (!runWallOcclusionTest()) {
         std::fprintf(stderr, "[TestBot] Wall-occlusion unit tests FAILED.\n");
+        return 1;
+    }
+    if (!runLagCompensatorTest()) {
+        std::fprintf(stderr, "[TestBot] Lag-compensation unit tests FAILED.\n");
         return 1;
     }
 
@@ -336,7 +444,7 @@ int main(int argc, char** argv) {
             while (enet_host_service(bot.host, &ev, 0) > 0) {
                 if (ev.type == ENET_EVENT_TYPE_CONNECT) {
                     bot.connected = true;
-                    sendHandshake(bot, txBuf);
+                    sendHello(bot, txBuf);
                 } else if (ev.type == ENET_EVENT_TYPE_RECEIVE) {
                     ++rxPackets;
                     const std::span<const std::byte> datagram(
@@ -344,7 +452,11 @@ int main(int argc, char** argv) {
                         ev.packet->dataLength
                     );
                     if (const auto hdr = parseHeader(datagram)) {
-                        if (hdr->type == PacketType::S2C_HandshakeAck) {
+                        if (hdr->type == PacketType::S2C_AuthChallenge) {
+                            if (const auto ch = parsePayload<S2C_AuthChallengePacket>(datagram, *hdr)) {
+                                sendAuthResponse(bot, *ch, txBuf);
+                            }
+                        } else if (hdr->type == PacketType::S2C_HandshakeAck) {
                             if (const auto ack = parsePayload<S2C_HandshakeAckPacket>(datagram, *hdr)) {
                                 if (ack->status == HandshakeStatus::Accepted) {
                                     bot.authenticated = true;
