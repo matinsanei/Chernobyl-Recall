@@ -42,9 +42,10 @@
 | Directory | Purpose |
 | :--- | :--- |
 | `/Client-Mod` | C++20 UE4SS mod DLL injected into `Stalker2-Win64-Shipping.exe` |
-| `/Dedicated-Server` | Headless C++20 authoritative UDP game server (30–60Hz tickrate) |
-| `/Launcher-AntiCheat` | Custom launcher + kernel-level anti-cheat with dynamic session hash verification |
-| `/Shared` | Header-only zero-allocation binary UDP packets, opcodes, and math/quantization helpers |
+| `/Dedicated-Server` | Headless C++20 authoritative UDP game server (30–60Hz tickrate, BVH raycaster, 60-tick Lag Compensation) |
+| `/Master-Server` | Multi-lobby Master Server & Matchmaker coordinating 10+ concurrent 100-player game servers |
+| `/Launcher-AntiCheat` | Custom launcher + kernel-level anti-cheat (`ObRegisterCallbacks`, ephemeral session keys) |
+| `/Shared` | Header-only zero-allocation binary UDP packets, 3-way challenge-response auth, `.chcol` collision format |
 | `/Docs` | Architecture diagrams, Dumper-7 SDK dumping workflow, and MVP roadmap |
 
 ---
@@ -75,11 +76,21 @@
 
 ### 3. Building with CMake
 
-**Dedicated Server (Linux or Windows):**
+**Dedicated Server & Master Server (Linux or Windows):**
 ```bash
-cmake -B build -DCHORNOBYL_BUILD_SERVER=ON -DCHORNOBYL_BUILD_CLIENT_MOD=OFF
-cmake --build build --config Release
-./build/bin/server/ChornobylServer
+cmake -B build -DCMAKE_BUILD_TYPE=Release -DCHORNOBYL_BUILD_SERVER=ON -DCHORNOBYL_BUILD_MASTER_SERVER=ON -DCHORNOBYL_BUILD_CLIENT_MOD=OFF
+cmake --build build --config Release -j
+./build/bin/master/ChornobylMasterServer --port 17770
+./build/bin/server/ChornobylServer --port 7777 --tickrate 60 --master-host 127.0.0.1:17770
+```
+
+**Containerized Node Deployment (Docker):**
+```bash
+docker build -t chornobyl-recall-node .
+# Run Master Server:
+docker run -d -p 17770:17770/udp -e CHORNOBYL_SERVER_KEY="your-secret" chornobyl-recall-node ChornobylMasterServer --port 17770
+# Run Dedicated Game Server Node:
+docker run -d -p 7777:7777/udp -e CHORNOBYL_SERVER_KEY="your-secret" chornobyl-recall-node ChornobylServer --port 7777 --tickrate 60 --master-host <master-ip>:17770
 ```
 
 **Client Mod + Dedicated Server (Windows x64):**
