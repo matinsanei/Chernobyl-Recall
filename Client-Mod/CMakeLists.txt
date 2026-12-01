@@ -29,6 +29,7 @@ if(NOT TARGET enet)
     FetchContent_MakeAvailable(enet)
 endif()
 
+option(USE_LIVE_DUMPER7_SDK "Use live Dumper-7 CppSDK and UE4SS headers instead of MockUE5SDK.hpp" OFF)
 set(UE4SS_SDK_DIR "${CMAKE_CURRENT_SOURCE_DIR}/external/UE4SS" CACHE PATH "Path to UE4SS C++ Modding SDK")
 set(DUMPER7_SDK_DIR "${CMAKE_CURRENT_SOURCE_DIR}/external/CppSDK" CACHE PATH "Path to Dumper-7 generated UE 5.5.4 C++ SDK")
 
@@ -38,6 +39,7 @@ add_library(ChornobylClientMod SHARED
     "${CMAKE_CURRENT_SOURCE_DIR}/src/RemotePlayerManager.cpp"
     "${CMAKE_CURRENT_SOURCE_DIR}/src/SnapshotInterpolator.cpp"
     "${CMAKE_CURRENT_SOURCE_DIR}/src/LootAndLoadoutBridge.cpp"
+    "${CMAKE_CURRENT_SOURCE_DIR}/src/LobbyLoadoutManager.cpp"
 )
 
 target_include_directories(ChornobylClientMod PRIVATE
@@ -67,6 +69,7 @@ target_compile_definitions(ChornobylClientMod PRIVATE
     WIN32_LEAN_AND_MEAN
     NOMINMAX
     CHORNOBYL_CLIENT_MOD=1
+    $<$<BOOL:${USE_LIVE_DUMPER7_SDK}>:USE_LIVE_DUMPER7_SDK=1>
 )
 
 set_target_properties(ChornobylClientMod PROPERTIES

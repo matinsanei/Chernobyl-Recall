@@ -1,3 +1,4 @@
+#include "LobbyLoadoutManager.hpp"
 #include "LockFreeRingBuffer.hpp"
 #include "LootAndLoadoutBridge.hpp"
 #include "MovementController.hpp"
@@ -52,6 +53,10 @@ public:
 
     void on_unreal_init() override {
         loadSessionToken();
+#ifdef _WIN32
+        parseLaunchArgs(GetCommandLineW());
+#endif
+        lobbyManager_.initializeLobbyStaging();
         startNetworkThread();
     }
 
@@ -89,6 +94,19 @@ public:
         net::S2C_LoadoutSyncPacket loadoutSync{};
         while (rxLoadoutSyncs_.pop(loadoutSync)) {
             lootBridge_.onLoadoutSync(loadoutSync);
+            lobbyManager_.reconcileFromServer(loadoutSync.loadout);
+        }
+
+        net::S2C_MatchStatePacket matchStatePkt{};
+        while (rxMatchStates_.pop(matchStatePkt)) {
+            if (currentMatchState_ == net::MatchState::Lobby &&
+                matchStatePkt.state == net::MatchState::Active)
+            {
+                lobbyManager_.setAmbientSnowActive(false);
+                currentMatchState_ = net::MatchState::Active;
+            } else {
+                currentMatchState_ = matchStatePkt.state;
+            }
         }
 
         net::S2C_HitConfirmPacket hitConfirm{};
@@ -144,6 +162,56 @@ public:
     }
 
 private:
+#ifdef _WIN32
+    void parseLaunchArgs(const wchar_t* cmdLine) noexcept {
+        if (cmdLine == nullptr) return;
+        const std::wstring_view view(cmdLine);
+
+        if (const std::size_t tokPos = view.find(L"-chornobyl_token="); tokPos != std::wstring_view::npos) {
+            const std::size_t valStart = tokPos + 17;
+            const std::size_t valEnd   = view.find(L' ', valStart);
+            const std::wstring_view hex = view.substr(valStart, valEnd == std::wstring_view::npos ? std::wstring_view::npos : valEnd - valStart);
+            if (hex.size() == sizeof(security::SessionIpcToken) * 2) {
+                security::SessionIpcToken parsed{};
+                auto* dst = reinterpret_cast<uint8_t*>(&parsed);
+                auto hexVal = [](wchar_t c) noexcept -> uint8_t {
+                    if (c >= L'0' && c <= L'9') return static_cast<uint8_t>(c - L'0');
+                    if (c >= L'A' && c <= L'F') return static_cast<uint8_t>(10 + (c - L'A'));
+                    if (c >= L'a' && c <= L'f') return static_cast<uint8_t>(10 + (c - L'a'));
+                    return 0;
+                };
+                for (std::size_t i = 0; i < sizeof(parsed); ++i) {
+                    dst[i] = static_cast<uint8_t>((hexVal(hex[i * 2]) << 4) | hexVal(hex[i * 2 + 1]));
+                }
+                if (parsed.magic == security::kSessionIpcMagic && parsed.version == security::kSessionIpcVersion) {
+                    sessionToken_     = parsed;
+                    hasLauncherToken_ = true;
+                }
+            }
+        }
+
+        if (const std::size_t srvPos = view.find(L"-chornobyl_server="); srvPos != std::wstring_view::npos) {
+            const std::size_t valStart = srvPos + 18;
+            const std::size_t valEnd   = view.find(L' ', valStart);
+            const std::wstring_view srv = view.substr(valStart, valEnd == std::wstring_view::npos ? std::wstring_view::npos : valEnd - valStart);
+            const std::size_t colon = srv.find(L':');
+            if (colon != std::wstring_view::npos && colon < sessionToken_.serverIp.size()) {
+                for (std::size_t i = 0; i < colon; ++i) {
+                    sessionToken_.serverIp[i] = static_cast<char>(srv[i] & 0x7F);
+                }
+                sessionToken_.serverIp[colon] = '\0';
+                uint32_t p = 0;
+                for (std::size_t i = colon + 1; i < srv.size(); ++i) {
+                    if (srv[i] >= L'0' && srv[i] <= L'9') {
+                        p = p * 10 + static_cast<uint32_t>(srv[i] - L'0');
+                    }
+                }
+                if (p > 0 && p <= 65535) sessionToken_.serverPort = p;
+            }
+        }
+    }
+#endif
+
     void loadSessionToken() noexcept {
 #ifdef _WIN32
         HANDLE hMap = OpenFileMappingW(FILE_MAP_READ, FALSE, security::kSessionIpcMappingName);
@@ -289,6 +357,11 @@ private:
                                     (void)rxLoadoutSyncs_.push(*sync);
                                 }
                                 break;
+                            case net::PacketType::S2C_MatchState:
+                                if (const auto ms = net::parsePayload<net::S2C_MatchStatePacket>(dgram, *hdr)) {
+                                    (void)rxMatchStates_.push(*ms);
+                                }
+                                break;
                             default:
                                 break;
                         }
@@ -336,11 +409,14 @@ private:
     MovementController    movement_{};
     RemotePlayerManager   remotePlayers_{};
     LootAndLoadoutBridge  lootBridge_{};
+    LobbyLoadoutManager   lobbyManager_{};
+    net::MatchState       currentMatchState_ = net::MatchState::Lobby;
 
     LockFreeRingBuffer<TimestampedPlayerState, 256>         rxPlayerStates_{};
     LockFreeRingBuffer<net::S2C_LootSpawnBatchPacket, 32>   rxLootBatches_{};
     LockFreeRingBuffer<net::S2C_LootStateUpdatePacket, 128> rxLootUpdates_{};
     LockFreeRingBuffer<net::S2C_LoadoutSyncPacket, 32>      rxLoadoutSyncs_{};
+    LockFreeRingBuffer<net::S2C_MatchStatePacket, 16>       rxMatchStates_{};
     LockFreeRingBuffer<net::S2C_HitConfirmPacket, 64>       rxHitConfirms_{};
     LockFreeRingBuffer<net::S2C_EmissionZonePacket, 16>     rxEmissionZones_{};
     LockFreeRingBuffer<net::C2S_PlayerInputPacket, 64>      txInputs_{};
