@@ -186,21 +186,17 @@ private:
             while (enet_host_service(client, &ev, 2) > 0) {
                 if (ev.type == ENET_EVENT_TYPE_CONNECT) {
                     const uint64_t nowMs = hasLauncherToken_ ? sessionToken_.timestampUtcMs : currentUtcMs();
-                    const uint64_t nonce = hasLauncherToken_ ? sessionToken_.sessionNonce : 0xCAFEBABE12345678ULL;
                     const uint32_t bId   = hasLauncherToken_ ? sessionToken_.clientBuildId : 1;
 
-                    net::C2S_HandshakePacket hs{};
-                    hs.clientBuildId  = bId;
-                    hs.clientTickRate = 60;
-                    hs.timestampUtcMs = nowMs;
-                    hs.sessionNonce   = nonce;
-                    hs.dynamicSessionHash = hasLauncherToken_
-                        ? sessionToken_.dynamicSessionHash
-                        : net::computeDynamicSessionHash(nowMs, nonce, bId);
-                    std::snprintf(hs.playerCallsign.data(), hs.playerCallsign.size(), "Stalker");
+                    net::C2S_HelloPacket hello{};
+                    hello.protocolVersion       = net::kProtocolVersion;
+                    hello.clientBuildId         = bId;
+                    hello.launchTimestampMs     = nowMs;
+                    hello.moduleIntegrityDigest = sessionToken_.moduleDigest;
+                    std::snprintf(hello.playerCallsign.data(), hello.playerCallsign.size(), "Stalker");
 
                     const std::size_t bytes = net::serializePacket(
-                        txBuf, net::PacketType::C2S_Handshake, net::NetworkChannel::Control, ++txSeq, currentUtcMs(), hs
+                        txBuf, net::PacketType::C2S_Hello, net::NetworkChannel::Control, ++txSeq, currentUtcMs(), hello
                     );
                     if (bytes > 0) {
                         if (ENetPacket* pkt = enet_packet_create(txBuf.data(), bytes, ENET_PACKET_FLAG_RELIABLE)) {
@@ -214,6 +210,28 @@ private:
                     );
                     if (const auto hdr = net::parseHeader(dgram)) {
                         switch (hdr->type) {
+                            case net::PacketType::S2C_AuthChallenge:
+                                if (const auto ch = net::parsePayload<net::S2C_AuthChallengePacket>(dgram, *hdr)) {
+                                    net::C2S_AuthResponsePacket resp{};
+                                    resp.challengeNonce    = ch->challengeNonce;
+                                    resp.clientTimestampMs = currentUtcMs();
+                                    resp.responseSignature = net::computeAuthChallengeResponse(
+                                        ch->challengeNonce,
+                                        ch->serverTimestampMs,
+                                        sessionToken_.moduleDigest,
+                                        sessionToken_.ephemeralSessionKey
+                                    );
+                                    const std::size_t bytes = net::serializePacket(
+                                        txBuf, net::PacketType::C2S_AuthResponse, net::NetworkChannel::Control,
+                                        ++txSeq, resp.clientTimestampMs, resp
+                                    );
+                                    if (bytes > 0) {
+                                        if (ENetPacket* pkt = enet_packet_create(txBuf.data(), bytes, ENET_PACKET_FLAG_RELIABLE)) {
+                                            enet_peer_send(peer, static_cast<enet_uint8>(net::NetworkChannel::Control), pkt);
+                                        }
+                                    }
+                                }
+                                break;
                             case net::PacketType::S2C_HandshakeAck:
                                 if (const auto ack = net::parsePayload<net::S2C_HandshakeAckPacket>(dgram, *hdr)) {
                                     if (ack->status == net::HandshakeStatus::Accepted) {

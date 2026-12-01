@@ -1,7 +1,9 @@
 #include "MasterServerCore.hpp"
 
+#include <algorithm>
 #include <chrono>
 #include <cstdio>
+#include <cstdlib>
 #include <cstring>
 #include <thread>
 
@@ -39,6 +41,14 @@ bool MasterServerCore::initialize(uint16_t listenPort) noexcept {
     if (host_ == nullptr) {
         std::fprintf(stderr, "[MasterServer] Failed to create ENet host on port %u.\n", listenPort);
         return false;
+    }
+
+    if (const char* envKey = std::getenv("CHORNOBYL_SERVER_KEY")) {
+        const std::size_t len = std::min<std::size_t>(std::strlen(envKey), masterAuthKey_.size());
+        std::memcpy(masterAuthKey_.data(), envKey, len);
+    } else {
+        constexpr const char kDevKey[] = "Chornobyl_Local_Dev_Loopback_Key";
+        std::memcpy(masterAuthKey_.data(), kDevKey, sizeof(kDevKey) - 1);
     }
 
     running_.store(true, std::memory_order_relaxed);
@@ -247,7 +257,8 @@ void MasterServerCore::handleClientMatchmake(
         resp.status = MatchmakeStatus::RejectedAuth;
     } else {
         const auto expectedHash = net::computeDynamicSessionHash(
-            req->timestampUtcMs, req->sessionNonce, req->clientBuildId
+            req->timestampUtcMs, req->sessionNonce, req->clientBuildId,
+            std::array<uint8_t, 32>{}, masterAuthKey_
         );
         if (!crypto::constantTimeEqual(req->dynamicSessionHash, expectedHash)) {
             resp.status = MatchmakeStatus::RejectedAuth;

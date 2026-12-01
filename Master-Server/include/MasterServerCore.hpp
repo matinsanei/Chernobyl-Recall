@@ -60,6 +60,7 @@ private:
 
     std::array<GameServerRecord, kMaxRegisteredServers> servers_{};
     std::array<std::byte, net::kMaxPacketBytes> txBuffer_{};
+    std::array<uint8_t, 32> masterAuthKey_{};
 };
 
 } // namespace chornobyl::master

@@ -12,7 +12,7 @@ inline constexpr const wchar_t* kSessionIpcMappingName = L"Local\\ChornobylRecal
 
 #pragma pack(push, 1)
 
-/// Shared-memory IPC token written by Launcher and read by Client-Mod on startup (104 bytes).
+/// Shared-memory IPC token written by Launcher and read by Client-Mod on startup (144 bytes).
 struct SessionIpcToken {
     uint32_t magic          = kSessionIpcMagic;
     uint32_t version        = kSessionIpcVersion;
@@ -22,9 +22,10 @@ struct SessionIpcToken {
     uint32_t serverPort     = 7777;
     std::array<uint8_t, 32> dynamicSessionHash{};
     std::array<uint8_t, 32> moduleDigest{};
+    std::array<uint8_t, 32> ephemeralSessionKey{};
     std::array<char, 16>    serverIp{"127.0.0.1"};
 };
-static_assert(sizeof(SessionIpcToken) == 112);
+static_assert(sizeof(SessionIpcToken) == 144);
 static_assert(std::is_trivially_copyable_v<SessionIpcToken>);
 static_assert(std::is_standard_layout_v<SessionIpcToken>);
 

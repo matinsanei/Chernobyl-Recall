@@ -61,7 +61,12 @@ public:
         std::array<uint8_t, 32>& outDigest) noexcept
     {
         if (mockMode_) {
-            outDigest = chornobyl::net::computeDynamicSessionHash(timestampMs, nonce, 1);
+            std::array<uint8_t, 32> mockKey{};
+            constexpr const char kDevKey[] = "Chornobyl_Local_Dev_Loopback_Key";
+            std::memcpy(mockKey.data(), kDevKey, sizeof(kDevKey) - 1);
+            outDigest = chornobyl::net::computeDynamicSessionHash(
+                timestampMs, nonce, 1, std::array<uint8_t, 32>{}, mockKey
+            );
             return true;
         }
 
@@ -152,8 +157,15 @@ int wmain(int argc, wchar_t** argv) {
     token.clientBuildId      = buildId;
     token.serverPort         = 7777;
     token.moduleDigest       = moduleDigest;
+    {
+        std::random_device rd;
+        for (std::size_t i = 0; i < token.ephemeralSessionKey.size(); i += 4) {
+            const uint32_t r = rd();
+            std::memcpy(token.ephemeralSessionKey.data() + i, &r, 4);
+        }
+    }
     token.dynamicSessionHash = chornobyl::net::computeDynamicSessionHash(
-        timestampMs, nonce, buildId, moduleDigest
+        timestampMs, nonce, buildId, moduleDigest, token.ephemeralSessionKey
     );
 
     HANDLE hMapping = CreateFileMappingW(

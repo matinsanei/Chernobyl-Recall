@@ -185,6 +185,9 @@ enum class PacketType : uint8_t {
     C2S_Heartbeat         = 0x04,
     S2C_HeartbeatAck      = 0x05,
     S2C_MatchState        = 0x06,
+    C2S_Hello             = 0x07,
+    S2C_AuthChallenge     = 0x08,
+    C2S_AuthResponse      = 0x09,
 
     // Channel 1: Movement & Stance State (0x10 - 0x2F)
     C2S_PlayerInput       = 0x10,
@@ -225,6 +228,28 @@ static_assert(sizeof(PacketHeader) == 20);
 // -----------------------------------------------------------------------------
 // Channel 0: Connection Handshake, Cryptographic Heartbeat & Match State
 // -----------------------------------------------------------------------------
+
+struct C2S_HelloPacket {
+    uint32_t                protocolVersion = kProtocolVersion;
+    uint32_t                clientBuildId   = 1;
+    uint64_t                launchTimestampMs = 0;
+    std::array<uint8_t, 32> moduleIntegrityDigest{};
+    std::array<char, 24>    playerCallsign{};
+};
+static_assert(sizeof(C2S_HelloPacket) == 72);
+
+struct S2C_AuthChallengePacket {
+    std::array<uint8_t, 16> challengeNonce{}; // 128-bit CSPRNG server challenge
+    uint64_t                serverTimestampMs = 0;
+};
+static_assert(sizeof(S2C_AuthChallengePacket) == 24);
+
+struct C2S_AuthResponsePacket {
+    std::array<uint8_t, 16> challengeNonce{};
+    uint64_t                clientTimestampMs = 0;
+    std::array<uint8_t, 32> responseSignature{};
+};
+static_assert(sizeof(C2S_AuthResponsePacket) == 56);
 
 struct C2S_HandshakePacket {
     uint32_t clientBuildId  = 0;
@@ -310,15 +335,16 @@ static_assert(sizeof(S2C_PlayerStatePacket) == 36);
 // -----------------------------------------------------------------------------
 
 struct C2S_WeaponFirePacket {
-    uint32_t shotSequence  = 0;
-    uint32_t clientTick    = 0;
-    uint16_t weaponId      = 0;
-    uint8_t  fireMode      = 0;
-    uint8_t  ammoRemaining = 0;
+    uint32_t shotSequence            = 0;
+    uint32_t clientTick              = 0;
+    uint16_t weaponId                = 0;
+    uint8_t  fireMode                = 0;
+    uint8_t  ammoRemaining           = 0;
     Vec3f    muzzleOrigin{};
     Vec3f    aimDirection{};
+    uint64_t clientRenderTimestampMs = 0; // Target historical timestamp for lag compensation
 };
-static_assert(sizeof(C2S_WeaponFirePacket) == 36);
+static_assert(sizeof(C2S_WeaponFirePacket) == 44);
 
 enum class HitZone : uint8_t {
     None   = 0,
@@ -415,12 +441,8 @@ static_assert(sizeof(S2C_AntiCampEventPacket) == 24);
 template <typename T>
 concept WirePacket = std::is_trivially_copyable_v<T> && std::is_standard_layout_v<T>;
 
-inline constexpr std::array<uint8_t, 32> kDefaultSessionHmacKey{
-    0x43, 0x68, 0x6F, 0x72, 0x6E, 0x6F, 0x62, 0x79,
-    0x6C, 0x52, 0x65, 0x63, 0x61, 0x6C, 0x6C, 0x5F,
-    0x48, 0x4D, 0x41, 0x43, 0x5F, 0x4B, 0x65, 0x79,
-    0x5F, 0x55, 0x45, 0x35, 0x35, 0x34, 0x21, 0x01,
-};
+// NOTE: Zero hardcoded secrets in /Shared! All HMAC functions require an explicit
+// runtime/ephemeral session key supplied by the Launcher, Kernel Driver, or Server.
 
 template <WirePacket PayloadT>
 [[nodiscard]] inline std::size_t serializePacket(
@@ -487,12 +509,31 @@ template <WirePacket PayloadT>
     return payload;
 }
 
+[[nodiscard]] constexpr std::array<uint8_t, 32> computeAuthChallengeResponse(
+    std::span<const uint8_t, 16> challengeNonce,
+    uint64_t serverTimestampMs,
+    std::span<const uint8_t, 32> moduleDigest,
+    std::span<const uint8_t> sessionKey) noexcept
+{
+    std::array<uint8_t, 16 + 8 + 32> msg{};
+    for (std::size_t i = 0; i < 16; ++i) {
+        msg[i] = challengeNonce[i];
+    }
+    for (std::size_t i = 0; i < 8; ++i) {
+        msg[16 + i] = static_cast<uint8_t>((serverTimestampMs >> (i * 8)) & 0xFFU);
+    }
+    for (std::size_t i = 0; i < 32; ++i) {
+        msg[24 + i] = moduleDigest[i];
+    }
+    return crypto::hmacSha256(sessionKey, msg);
+}
+
 [[nodiscard]] constexpr std::array<uint8_t, 32> computeDynamicSessionHash(
     uint64_t timestampUtcMs,
     uint64_t sessionNonce,
     uint32_t clientBuildId,
     std::span<const uint8_t, 32> moduleDigest,
-    std::span<const uint8_t> hmacKey = kDefaultSessionHmacKey) noexcept
+    std::span<const uint8_t> hmacKey) noexcept
 {
     std::array<uint8_t, 8 + 8 + 4 + 32> msg{};
     for (std::size_t i = 0; i < 8; ++i) {
@@ -508,20 +549,11 @@ template <WirePacket PayloadT>
     return crypto::hmacSha256(hmacKey, msg);
 }
 
-[[nodiscard]] constexpr std::array<uint8_t, 32> computeDynamicSessionHash(
-    uint64_t timestampUtcMs,
-    uint64_t sessionNonce,
-    uint32_t clientBuildId) noexcept
-{
-    constexpr std::array<uint8_t, 32> zeroDigest{};
-    return computeDynamicSessionHash(timestampUtcMs, sessionNonce, clientBuildId, zeroDigest, kDefaultSessionHmacKey);
-}
-
 [[nodiscard]] constexpr std::array<uint8_t, 32> computeHeartbeatResponse(
     uint64_t sessionSalt,
     uint64_t challengeNonce,
     uint64_t clientTimeMs,
-    std::span<const uint8_t> hmacKey = kDefaultSessionHmacKey) noexcept
+    std::span<const uint8_t> hmacKey) noexcept
 {
     std::array<uint8_t, 24> msg{};
     for (std::size_t i = 0; i < 8; ++i) {
