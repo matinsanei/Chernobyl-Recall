@@ -28,3 +28,9 @@ Client-Mod/external/
 *~
 .DS_Store
 Thumbs.db
+
+# Node / Electron UI preview dependencies
+Launcher-AntiCheat/Launcher/ui/node_modules/
+
+
+node_modules
