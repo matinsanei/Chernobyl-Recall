@@ -1,0 +1,77 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Chornobyl: Recall — 100-Player Hardcore Snowy Battle Royale</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Chakra+Petch:wght@500;700&family=IBM+Plex+Sans:wght@400;600&family=JetBrains+Mono:wght@400;600&family=Russo+One&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="styles.css" />
+</head>
+<body>
+  <canvas id="snow-canvas" aria-hidden="true"></canvas>
+
+  <header class="hero">
+    <nav class="nav">
+      <div class="logo">CHORNOBYL: RECALL</div>
+      <div class="live-counter">
+        <span class="dot"></span>
+        <span id="live-nodes">14 ACTIVE NODES // 1,142 STALKERS IN ZONE</span>
+      </div>
+    </nav>
+
+    <div class="hero-content">
+      <span class="eyebrow">OPEN-SOURCE S.T.A.L.K.E.R. 2 MULTIPLAYER MOD (UE 5.5.4)</span>
+      <h1>SURVIVE THE FROZEN ZONE.</h1>
+      <p>100-player 60Hz authoritative servers, BVH wall-penetration ballistics, 250ms stance-aware lag compensation, and zero-bloat WebView2 deployment.</p>
+      <div class="hero-actions">
+        <a href="#download" id="btn-download-exe" class="btn-amber">DOWNLOAD LAUNCHER (.EXE)</a>
+        <a href="https://github.com/matinsanei/Chornobyl-Recall" class="btn-outline" target="_blank" rel="noopener">VIEW SOURCE ON GITHUB</a>
+      </div>
+    </div>
+  </header>
+
+  <section class="benchmarks">
+    <div class="stat-card">
+      <div class="stat-val">p99 &lt; 2.5ms</div>
+      <div class="stat-label">100-PLAYER 60HZ SERVER TICK</div>
+    </div>
+    <div class="stat-card">
+      <div class="stat-val">0.98 us</div>
+      <div class="stat-label">O(LOG N) BVH RAYCAST / SHOT</div>
+    </div>
+    <div class="stat-card">
+      <div class="stat-val">&lt; 35 MB</div>
+      <div class="stat-label">NATIVE WEBVIEW2 LAUNCHER RAM</div>
+    </div>
+    <div class="stat-card">
+      <div class="stat-val">+45% FPS</div>
+      <div class="stat-label">LUMEN-STRIPPED ENGINE.INI</div>
+    </div>
+  </section>
+
+  <section id="download" class="walkthrough">
+    <h2>3-STEP AUTOMATED DEPLOYMENT</h2>
+    <div class="steps-grid">
+      <div class="step-card">
+        <span class="step-num">01</span>
+        <h3>AUTO-LOCATE GAME</h3>
+        <p>Detects Steam, Xbox Game Pass, or GOG installations automatically without touching vanilla campaign saves.</p>
+      </div>
+      <div class="step-card">
+        <span class="step-num">02</span>
+        <h3>SHA-256 ATOMIC PATCH</h3>
+        <p>Deploys <code>ChornobylRecall.dll</code>, tuned <code>Engine.ini</code>, and <code>.chcol</code> collision maps atomically.</p>
+      </div>
+      <div class="step-card">
+        <span class="step-num">03</span>
+        <h3>JOIN 60HZ ZONE NODE</h3>
+        <p>Connects to community Master-Server nodes with cryptographic 3-way Challenge-Response anti-cheat protection.</p>
+      </div>
+    </div>
+  </section>
+
+  <script src="app.js"></script>
+</body>
+</html>
