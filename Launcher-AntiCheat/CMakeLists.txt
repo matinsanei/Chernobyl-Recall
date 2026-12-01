@@ -23,16 +23,37 @@ string(RANDOM LENGTH 16 ALPHABET "0123456789ABCDEF" CHORNOBYL_RANDOM_HEX)
 set(CHORNOBYL_BUILD_SALT_HEX "0x${CHORNOBYL_RANDOM_HEX}ULL")
 
 # ------------------------------------------------------------------------------
-# 1. User-Mode Launcher (C++20)
+# 1. User-Mode Launcher (C++20 + WebView2/Headless Host + ENet Browser)
 # ------------------------------------------------------------------------------
+if(NOT TARGET enet)
+    include(FetchContent)
+    FetchContent_Declare(
+        enet
+        GIT_REPOSITORY https://github.com/lsalzman/enet.git
+        GIT_TAG        v1.3.18
+        GIT_SHALLOW    TRUE
+    )
+    FetchContent_MakeAvailable(enet)
+endif()
+
 add_executable(ChornobylLauncher
     "${CMAKE_CURRENT_SOURCE_DIR}/Launcher/main.cpp"
+    "${CMAKE_CURRENT_SOURCE_DIR}/Launcher/src/GameLocator.cpp"
+    "${CMAKE_CURRENT_SOURCE_DIR}/Launcher/src/ModInstaller.cpp"
+    "${CMAKE_CURRENT_SOURCE_DIR}/Launcher/src/ServerBrowserClient.cpp"
+    "${CMAKE_CURRENT_SOURCE_DIR}/Launcher/src/GameLauncherBridge.cpp"
+    "${CMAKE_CURRENT_SOURCE_DIR}/Launcher/src/LauncherUIHost.cpp"
 )
 target_include_directories(ChornobylLauncher PRIVATE
+    "${CMAKE_CURRENT_SOURCE_DIR}/Launcher/include"
     "${CMAKE_CURRENT_SOURCE_DIR}/Security"
     "${CMAKE_CURRENT_SOURCE_DIR}/KernelDriver"
+    $<$<BOOL:${enet_SOURCE_DIR}>:${enet_SOURCE_DIR}/include>
 )
-target_link_libraries(ChornobylLauncher PRIVATE Chornobyl::Shared)
+target_link_libraries(ChornobylLauncher PRIVATE Chornobyl::Shared enet)
+if(WIN32)
+    target_link_libraries(ChornobylLauncher PRIVATE ws2_32 winmm)
+endif()
 
 if(MSVC)
     target_compile_options(ChornobylLauncher PRIVATE /W4 /WX /permissive- /Zc:__cplusplus)
@@ -46,18 +67,23 @@ set_target_properties(ChornobylLauncher PROPERTIES
 )
 
 # ------------------------------------------------------------------------------
-# 2. Windows Kernel-Mode Driver (WDK) — Graceful Fallback if WDK Not Installed
+# 2. Windows Kernel-Mode Driver (WDK) — Isolated Behind BUILD_KERNEL_DRIVER
 # ------------------------------------------------------------------------------
-set(CHORNOBYL_WDK_ROOT "$ENV{WDKContentRoot}" CACHE PATH "Path to Windows Driver Kit (WDK)")
-find_path(WDK_KM_INCLUDE_DIR
-    NAMES ntddk.h
-    HINTS
-        "${CHORNOBYL_WDK_ROOT}/Include"
-        "C:/Program Files (x86)/Windows Kits/10/Include"
-    PATH_SUFFIXES km
-)
+option(BUILD_KERNEL_DRIVER "Build Windows WDK Kernel Driver (ChornobylAC.sys)" OFF)
+if(WIN32 AND BUILD_KERNEL_DRIVER)
+    set(CHORNOBYL_WDK_ROOT "$ENV{WDKContentRoot}" CACHE PATH "Path to Windows Driver Kit (WDK)")
+    find_path(WDK_KM_INCLUDE_DIR
+        NAMES ntddk.h
+        HINTS
+            "${CHORNOBYL_WDK_ROOT}/Include"
+            "C:/Program Files (x86)/Windows Kits/10/Include"
+        PATH_SUFFIXES km
+    )
+else()
+    set(WDK_KM_INCLUDE_DIR "")
+endif()
 
-if(WIN32 AND WDK_KM_INCLUDE_DIR)
+if(WIN32 AND BUILD_KERNEL_DRIVER AND WDK_KM_INCLUDE_DIR)
     message(STATUS "[Launcher-AntiCheat] WDK found (${WDK_KM_INCLUDE_DIR}). Configuring ChornobylAC.sys with salt ${CHORNOBYL_BUILD_SALT_HEX}")
     add_library(ChornobylAC SHARED
         "${CMAKE_CURRENT_SOURCE_DIR}/KernelDriver/Driver.c"
