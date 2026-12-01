@@ -1,7 +1,9 @@
 #pragma once
 
 #include "GameTypes.hpp"
+#include "NetcodeQos.hpp"
 
+#include <algorithm>
 #include <array>
 #include <cmath>
 #include <cstddef>
@@ -161,7 +163,7 @@ namespace chornobyl::crypto {
 namespace chornobyl::net {
 
 inline constexpr uint16_t kProtocolMagic   = 0x4352; // 'CR'
-inline constexpr uint16_t kProtocolVersion = 2;
+inline constexpr uint16_t kProtocolVersion = 3;
 inline constexpr std::size_t kMaxPacketBytes = 1200;
 inline constexpr uint16_t kInvalidPlayerId = 0xFFFF;
 inline constexpr uint16_t kMaxLobbyPlayers = 100;
@@ -189,10 +191,15 @@ enum class PacketType : uint8_t {
     C2S_Hello             = 0x07,
     S2C_AuthChallenge     = 0x08,
     C2S_AuthResponse      = 0x09,
+    C2S_NetworkPing       = 0x0A,
+    S2C_NetworkPong       = 0x0B,
+    S2C_NetStats          = 0x0C,
+    C2S_ClientAck         = 0x0D,
 
     // Channel 1: Movement & Stance State (0x10 - 0x2F)
     C2S_PlayerInput       = 0x10,
     S2C_PlayerState       = 0x11,
+    S2C_PlayerStateBatch  = 0x12,
 
     // Channel 2: Combat, Loot, Loadout, Zone & Anti-Camping (0x30 - 0x6F)
     C2S_WeaponFire        = 0x30,
@@ -267,11 +274,12 @@ struct C2S_HandshakePacket {
 static_assert(sizeof(C2S_HandshakePacket) == 80);
 
 enum class HandshakeStatus : uint8_t {
-    Accepted           = 0,
-    RejectedVersion    = 1,
-    RejectedAntiCheat  = 2,
-    RejectedServerFull = 3,
-    RejectedTimeout    = 4,
+    Accepted            = 0,
+    RejectedVersion     = 1,
+    RejectedAntiCheat   = 2,
+    RejectedServerFull  = 3,
+    RejectedTimeout     = 4,
+    RejectedRateLimited = 5, // Retry with backoff; connection is kept open
 };
 
 struct S2C_HandshakeAckPacket {
@@ -298,6 +306,62 @@ struct HeartbeatPacket {
     std::array<uint8_t, 32> responseDigest{};
 };
 static_assert(sizeof(HeartbeatPacket) == 48);
+
+enum class DisconnectReason : uint8_t {
+    ServerShutdown = 0,
+    ProtocolError  = 1,
+    RateLimited    = 2,
+    AntiCheatKick  = 3,
+    MatchEnded     = 4,
+};
+
+/// Server -> Client graceful disconnect with an explicit reason (4 bytes).
+struct S2C_DisconnectPacket {
+    DisconnectReason reason     = DisconnectReason::ServerShutdown;
+    uint8_t          reserved0  = 0;
+    uint16_t         reserved1  = 0;
+};
+static_assert(sizeof(S2C_DisconnectPacket) == 4);
+
+/// Client -> Server RTT probe (12 bytes). Echoed back verbatim for measurement.
+struct C2S_NetworkPingPacket {
+    uint64_t clientSendMs = 0;
+    uint32_t clientTick   = 0;
+};
+static_assert(sizeof(C2S_NetworkPingPacket) == 12);
+
+/// Server -> Client RTT probe reply (24 bytes).
+struct S2C_NetworkPongPacket {
+    uint64_t clientSendMs       = 0; // Echoed client timestamp
+    uint64_t serverRecvMs       = 0;
+    uint32_t serverTick         = 0;
+    uint32_t lastAckedSnapshot  = 0;
+};
+static_assert(sizeof(S2C_NetworkPongPacket) == 24);
+
+/// Client -> Server snapshot acknowledgement + client-side quality report (12 bytes).
+struct C2S_ClientAckPacket {
+    uint32_t ackedSnapshotSeq = 0;
+    uint16_t rttMs            = 0;
+    uint16_t jitterMs         = 0;
+    uint16_t lossPermille     = 0;
+    uint16_t reserved         = 0;
+};
+static_assert(sizeof(C2S_ClientAckPacket) == 12);
+
+/// Server -> Client authoritative connection-quality report (24 bytes).
+struct S2C_NetStatsPacket {
+    uint16_t tickRate          = 60;
+    uint16_t activePlayers     = 0;
+    uint16_t alivePlayers      = 0;
+    uint16_t yourRttMs         = 0;
+    uint16_t yourJitterMs      = 0;
+    uint16_t yourLossPermille  = 0;
+    uint32_t serverTick        = 0;
+    float    avgTickTimeMs     = 16.66f;
+    uint32_t serverTxBytesPerSec = 0;
+};
+static_assert(sizeof(S2C_NetStatsPacket) == 24);
 
 // -----------------------------------------------------------------------------
 // Channel 1: Full Player Transform, Stance & Tactical Slide State
@@ -334,6 +398,24 @@ struct S2C_PlayerStatePacket {
     uint16_t equippedWeaponId = 0;
 };
 static_assert(sizeof(S2C_PlayerStatePacket) == 36);
+
+/// Fixed header prefixed to a variable-length batch of S2C_PlayerStatePacket
+/// entries (16 bytes). Batching amortises the 20-byte PacketHeader across up to
+/// kSnapshotBatchMaxEntries players and is the primary outbound bandwidth win.
+struct S2C_PlayerStateBatchHeader {
+    uint32_t snapshotSeq = 0;
+    uint64_t serverTimeMs = 0;
+    uint16_t observerId   = kInvalidPlayerId;
+    uint16_t entryCount   = 0;
+};
+static_assert(sizeof(S2C_PlayerStateBatchHeader) == 16);
+
+/// Worst-case serialized size of a full batch inside a single datagram.
+inline constexpr std::size_t kMaxStateBatchDatagramBytes =
+    sizeof(PacketHeader) + sizeof(S2C_PlayerStateBatchHeader)
+    + kSnapshotBatchMaxEntries * sizeof(S2C_PlayerStatePacket);
+static_assert(kMaxStateBatchDatagramBytes <= kMaxPacketBytes,
+              "State batch exceeds safe MTU; reduce kSnapshotBatchMaxEntries");
 
 // -----------------------------------------------------------------------------
 // Channel 2: Combat, World Loot, Loadout, Emission & Anti-Camping
@@ -469,9 +551,113 @@ concept WirePacket = std::is_trivially_copyable_v<T> && std::is_standard_layout_
     mix(static_cast<uint32_t>(sizeof(C2S_WeaponFirePacket)));
     mix(static_cast<uint32_t>(sizeof(S2C_HitConfirmPacket)));
     mix(static_cast<uint32_t>(sizeof(S2C_LootSpawnBatchPacket)));
+    mix(static_cast<uint32_t>(sizeof(S2C_PlayerStateBatchHeader)));
+    mix(static_cast<uint32_t>(sizeof(C2S_NetworkPingPacket)));
+    mix(static_cast<uint32_t>(sizeof(S2C_NetworkPongPacket)));
+    mix(static_cast<uint32_t>(sizeof(C2S_ClientAckPacket)));
+    mix(static_cast<uint32_t>(sizeof(S2C_NetStatsPacket)));
     return h;
 }
 inline constexpr uint32_t kProtocolBuildHash = computeProtocolBuildHash();
+
+// -----------------------------------------------------------------------------
+// Variable-length Snapshot Batch Serialization (zero-allocation)
+// -----------------------------------------------------------------------------
+
+inline constexpr std::size_t kStateBatchPayloadHeaderBytes = sizeof(S2C_PlayerStateBatchHeader);
+
+/// Serializes PacketHeader + batch header + packed player entries into `outBuffer`.
+/// Returns total bytes written, or 0 on insufficient capacity.
+[[nodiscard]] inline std::size_t serializePlayerStateBatch(
+    std::span<std::byte> outBuffer,
+    uint32_t sequenceNumber,
+    uint64_t timestampMs,
+    uint32_t snapshotSeq,
+    uint16_t observerId,
+    std::span<const S2C_PlayerStatePacket> entries) noexcept
+{
+    const std::size_t count = std::min(entries.size(), kSnapshotBatchMaxEntries);
+    const std::size_t total = sizeof(PacketHeader) + kStateBatchPayloadHeaderBytes
+                            + count * sizeof(S2C_PlayerStatePacket);
+    if (outBuffer.size() < total) {
+        return 0;
+    }
+
+    const PacketHeader header{
+        .magic          = kProtocolMagic,
+        .version        = kProtocolVersion,
+        .type           = PacketType::S2C_PlayerStateBatch,
+        .channel        = NetworkChannel::Movement,
+        .payloadSize    = static_cast<uint16_t>(kStateBatchPayloadHeaderBytes
+                                                + count * sizeof(S2C_PlayerStatePacket)),
+        .sequenceNumber = sequenceNumber,
+        .timestampMs    = timestampMs,
+    };
+    const S2C_PlayerStateBatchHeader batchHeader{
+        .snapshotSeq  = snapshotSeq,
+        .serverTimeMs = timestampMs,
+        .observerId   = observerId,
+        .entryCount   = static_cast<uint16_t>(count),
+    };
+
+    std::memcpy(outBuffer.data(), &header, sizeof(PacketHeader));
+    std::memcpy(outBuffer.data() + sizeof(PacketHeader), &batchHeader, sizeof(batchHeader));
+    if (count > 0) {
+        std::memcpy(outBuffer.data() + sizeof(PacketHeader) + kStateBatchPayloadHeaderBytes,
+                    entries.data(), count * sizeof(S2C_PlayerStatePacket));
+    }
+    return total;
+}
+
+struct ParsedPlayerStateBatch {
+    S2C_PlayerStateBatchHeader header{};
+    std::span<const std::byte> entriesBytes{};
+};
+
+/// Validates and views a variable-length state batch. Rejects malformed counts,
+/// mismatched payload sizes, and oversize batches.
+[[nodiscard]] inline std::optional<ParsedPlayerStateBatch> parsePlayerStateBatch(
+    std::span<const std::byte> datagram,
+    const PacketHeader& packetHeader) noexcept
+{
+    const std::size_t payloadSize = static_cast<std::size_t>(packetHeader.payloadSize);
+    if (payloadSize < kStateBatchPayloadHeaderBytes) {
+        return std::nullopt;
+    }
+    if (datagram.size() < sizeof(PacketHeader) + payloadSize) {
+        return std::nullopt;
+    }
+
+    S2C_PlayerStateBatchHeader batchHeader{};
+    std::memcpy(&batchHeader, datagram.data() + sizeof(PacketHeader), sizeof(batchHeader));
+
+    if (batchHeader.entryCount > kSnapshotBatchMaxEntries) {
+        return std::nullopt;
+    }
+    const std::size_t expected = kStateBatchPayloadHeaderBytes
+                               + static_cast<std::size_t>(batchHeader.entryCount) * sizeof(S2C_PlayerStatePacket);
+    if (payloadSize != expected) {
+        return std::nullopt;
+    }
+
+    std::span<const std::byte> entries = datagram.subspan(
+        sizeof(PacketHeader) + kStateBatchPayloadHeaderBytes,
+        static_cast<std::size_t>(batchHeader.entryCount) * sizeof(S2C_PlayerStatePacket));
+    return ParsedPlayerStateBatch{.header = batchHeader, .entriesBytes = entries};
+}
+
+/// Copies packed wire entries into an aligned caller-provided array (memcpy-safe).
+[[nodiscard]] inline std::size_t extractPlayerStateBatchEntries(
+    const ParsedPlayerStateBatch& batch,
+    std::span<S2C_PlayerStatePacket> outEntries) noexcept
+{
+    const std::size_t count = std::min<std::size_t>(batch.header.entryCount, outEntries.size());
+    if (count == 0) {
+        return 0;
+    }
+    std::memcpy(outEntries.data(), batch.entriesBytes.data(), count * sizeof(S2C_PlayerStatePacket));
+    return count;
+}
 
 /// Finite-float validation helpers to reject NaN/Inf fuzzer or exploit payloads.
 [[nodiscard]] inline bool isFiniteFloat(float v) noexcept {

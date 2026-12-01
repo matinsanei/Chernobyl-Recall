@@ -19,12 +19,15 @@
 #include <Windows.h>
 #endif
 
+#include <algorithm>
 #include <array>
 #include <atomic>
 #include <chrono>
 #include <cstddef>
 #include <cstdint>
+#include <cstdio>
 #include <cstring>
+#include <string_view>
 #include <thread>
 
 namespace chornobyl::client {
@@ -72,11 +75,26 @@ public:
         // 1. Drain inbound network state from lock-free SPSC ring buffers on Game Thread
         const uint64_t nowUtcMs = currentUtcMs();
 
+        // Apply the authoritative player id on the game thread only. The network
+        // thread just publishes the atomic; RemotePlayerManager is never written
+        // cross-thread, and batches are gated until self-id is known.
+        const uint16_t assignedId = localPlayerId_.load(std::memory_order_relaxed);
+        if (assignedId != net::kInvalidPlayerId && assignedId != appliedLocalPlayerId_) {
+            remotePlayers_.setLocalPlayerId(assignedId);
+            appliedLocalPlayerId_ = assignedId;
+        }
+
+        if (sessionEnded_.load(std::memory_order_relaxed) && !sessionEndLogged_) {
+            sessionEndLogged_ = true;
+            std::printf("[ChornobylRecall] Session ended by server (reason=%u).\n",
+                        static_cast<unsigned>(disconnectReason_.load(std::memory_order_relaxed)));
+        }
+
         TimestampedPlayerState playerState{};
         while (rxPlayerStates_.pop(playerState)) {
-            if (playerState.packet.playerId == localPlayerId_.load(std::memory_order_relaxed)) {
+            if (playerState.packet.playerId == appliedLocalPlayerId_) {
                 movement_.syncAuthoritativeStamina(playerState.packet.currentStamina);
-            } else {
+            } else if (appliedLocalPlayerId_ != net::kInvalidPlayerId) {
                 remotePlayers_.onPlayerStateReceived(playerState.serverTimestampMs, playerState.packet);
             }
         }
@@ -132,25 +150,41 @@ public:
 #endif
 
         movement_.tick(dtSec, sprintKey, crouchKey, jumpKey);
+
+        // Adaptive jitter buffer: widen on unstable links, but slew the change so
+        // remote poses never snap backward when the estimate updates.
+        const float measuredJitterMs = netJitterMs_.load(std::memory_order_relaxed);
+        const float targetDelayMs = std::clamp(50.0f + measuredJitterMs * 2.0f, 40.0f, 200.0f);
+        const float delayStep = std::clamp(targetDelayMs - smoothedInterpDelayMs_, -2.0f, 2.0f);
+        smoothedInterpDelayMs_ = std::clamp(smoothedInterpDelayMs_ + delayStep, 40.0f, 200.0f);
+        remotePlayers_.setInterpolationDelayMs(
+            static_cast<uint32_t>(smoothedInterpDelayMs_ + 0.5f));
         remotePlayers_.tickInterpolation(nowUtcMs);
 
-        // 3. Enqueue local input packet for ENet network thread
+        // 3. Enqueue local input for the network thread, capped at ~60 Hz so a
+        // high-FPS client can never exhaust the server's per-peer datagram budget.
         const auto& sample = movement_.latestSample();
-        const net::C2S_PlayerInputPacket input{
-            .inputSequence    = ++localInputSeq_,
-            .clientTick       = localInputSeq_,
-            .position         = sample.position,
-            .velocity         = net::quantizeVelocity(sample.velocity.x, sample.velocity.y, sample.velocity.z),
-            .yawQuantized     = net::quantizeYaw(sample.yawDeg),
-            .pitchQuantized   = net::quantizePitch(sample.pitchDeg),
-            .stanceFlags      = sample.stanceFlags,
-            .currentStamina   = sample.currentStamina,
-            .slidePhase       = sample.slidePhase,
-            .equippedWeaponId = lootBridge_.localLoadout().primaryWeaponId,
-        };
-        (void)txInputs_.push(input);
+        constexpr float kInputIntervalSec = 1.0f / 60.0f;
+        inputSendAccumSec_ = std::min(inputSendAccumSec_ + dtSec, kInputIntervalSec * 3.0f);
+        if (appliedLocalPlayerId_ != net::kInvalidPlayerId &&
+            inputSendAccumSec_ >= kInputIntervalSec) {
+            inputSendAccumSec_ -= kInputIntervalSec;
+            const net::C2S_PlayerInputPacket input{
+                .inputSequence    = ++localInputSeq_,
+                .clientTick       = localInputSeq_,
+                .position         = sample.position,
+                .velocity         = net::quantizeVelocity(sample.velocity.x, sample.velocity.y, sample.velocity.z),
+                .yawQuantized     = net::quantizeYaw(sample.yawDeg),
+                .pitchQuantized   = net::quantizePitch(sample.pitchDeg),
+                .stanceFlags      = sample.stanceFlags,
+                .currentStamina   = sample.currentStamina,
+                .slidePhase       = sample.slidePhase,
+                .equippedWeaponId = lootBridge_.localLoadout().primaryWeaponId,
+            };
+            (void)txInputs_.push(input);
+        }
 
-        if (interactKey && !prevInteract_) {
+        if (appliedLocalPlayerId_ != net::kInvalidPlayerId && interactKey && !prevInteract_) {
             if (const uint32_t lootId = lootBridge_.findNearestInteractableLoot(sample.position); lootId != 0) {
                 (void)txLootInteracts_.push(net::C2S_LootInteractPacket{
                     .lootInstanceId = lootId,
@@ -267,29 +301,42 @@ private:
         std::array<std::byte, net::kMaxPacketBytes> txBuf{};
         uint32_t txSeq = 0;
 
+        auto sendControl = [&](net::PacketType type, const auto& payload, bool reliable) {
+            const std::size_t bytes = net::serializePacket(
+                txBuf, type, net::NetworkChannel::Control, ++txSeq, currentUtcMs(), payload);
+            if (bytes == 0) {
+                return;
+            }
+            const enet_uint32 flags = static_cast<enet_uint32>(reliable ? ENET_PACKET_FLAG_RELIABLE : 0);
+            if (ENetPacket* pkt = enet_packet_create(txBuf.data(), bytes, flags)) {
+                if (enet_peer_send(peer, static_cast<enet_uint8>(net::NetworkChannel::Control), pkt) != 0) {
+                    enet_packet_destroy(pkt);
+                }
+            }
+        };
+
+        auto sendHello = [&]() {
+            const uint64_t nowMs = hasLauncherToken_ ? sessionToken_.timestampUtcMs : currentUtcMs();
+            const uint32_t bId   = hasLauncherToken_ ? sessionToken_.clientBuildId : 1;
+
+            net::C2S_HelloPacket hello{};
+            hello.protocolVersion       = net::kProtocolVersion;
+            hello.protocolBuildHash     = net::kProtocolBuildHash;
+            hello.clientBuildId         = bId;
+            hello.launchTimestampMs     = nowMs;
+            hello.moduleIntegrityDigest = sessionToken_.moduleDigest;
+            std::snprintf(hello.playerCallsign.data(), hello.playerCallsign.size(), "Stalker");
+
+            sendControl(net::PacketType::C2S_Hello, hello, true);
+            lastHelloSentMs_ = currentUtcMs();
+        };
+
         while (netRunning_.load(std::memory_order_relaxed)) {
             ENetEvent ev{};
             while (enet_host_service(client, &ev, 2) > 0) {
                 if (ev.type == ENET_EVENT_TYPE_CONNECT) {
-                    const uint64_t nowMs = hasLauncherToken_ ? sessionToken_.timestampUtcMs : currentUtcMs();
-                    const uint32_t bId   = hasLauncherToken_ ? sessionToken_.clientBuildId : 1;
-
-                    net::C2S_HelloPacket hello{};
-                    hello.protocolVersion       = net::kProtocolVersion;
-                    hello.protocolBuildHash     = net::kProtocolBuildHash;
-                    hello.clientBuildId         = bId;
-                    hello.launchTimestampMs     = nowMs;
-                    hello.moduleIntegrityDigest = sessionToken_.moduleDigest;
-                    std::snprintf(hello.playerCallsign.data(), hello.playerCallsign.size(), "Stalker");
-
-                    const std::size_t bytes = net::serializePacket(
-                        txBuf, net::PacketType::C2S_Hello, net::NetworkChannel::Control, ++txSeq, currentUtcMs(), hello
-                    );
-                    if (bytes > 0) {
-                        if (ENetPacket* pkt = enet_packet_create(txBuf.data(), bytes, ENET_PACKET_FLAG_RELIABLE)) {
-                            enet_peer_send(peer, static_cast<enet_uint8>(net::NetworkChannel::Control), pkt);
-                        }
-                    }
+                    helloConnected_ = true;
+                    sendHello();
                 } else if (ev.type == ENET_EVENT_TYPE_RECEIVE) {
                     const std::span<const std::byte> dgram(
                         reinterpret_cast<const std::byte*>(ev.packet->data),
@@ -322,14 +369,87 @@ private:
                             case net::PacketType::S2C_HandshakeAck:
                                 if (const auto ack = net::parsePayload<net::S2C_HandshakeAckPacket>(dgram, *hdr)) {
                                     if (ack->status == net::HandshakeStatus::Accepted) {
+                                        // Publish only; the game thread applies it to RemotePlayerManager.
                                         localPlayerId_.store(ack->assignedPlayerId, std::memory_order_relaxed);
-                                        remotePlayers_.setLocalPlayerId(ack->assignedPlayerId);
                                     }
                                 }
                                 break;
                             case net::PacketType::S2C_PlayerState:
                                 if (const auto st = net::parsePayload<net::S2C_PlayerStatePacket>(dgram, *hdr)) {
                                     (void)rxPlayerStates_.push(TimestampedPlayerState{hdr->timestampMs, *st});
+                                }
+                                break;
+                            case net::PacketType::S2C_PlayerStateBatch:
+                                if (const auto batch = net::parsePlayerStateBatch(dgram, *hdr)) {
+                                    // Never ingest before self-id is known: an unset id
+                                    // would let our own force-replicated state spawn a
+                                    // duplicate local proxy. Reliable handshake retries.
+                                    const uint16_t localId = localPlayerId_.load(std::memory_order_relaxed);
+                                    if (localId == net::kInvalidPlayerId ||
+                                        batch->header.observerId != localId) {
+                                        break;
+                                    }
+                                    std::array<net::S2C_PlayerStatePacket, net::kSnapshotBatchMaxEntries> entries{};
+                                    const std::size_t count =
+                                        net::extractPlayerStateBatchEntries(*batch, entries);
+                                    lastSnapshotSeq_.store(batch->header.snapshotSeq, std::memory_order_relaxed);
+
+                                    bool allEnqueued = true;
+                                    for (std::size_t i = 0; i < count; ++i) {
+                                        if (!rxPlayerStates_.push(
+                                                TimestampedPlayerState{hdr->timestampMs, entries[i]})) {
+                                            allEnqueued = false;
+                                        }
+                                    }
+
+                                    // Acknowledge newest fully-ingested batch at most 10x/sec,
+                                    // so the server baseline never advances past dropped data.
+                                    const uint64_t ackNowMs = currentUtcMs();
+                                    if (allEnqueued && ackNowMs - lastAckSentMs_ >= 100ULL) {
+                                        lastAckSentMs_ = ackNowMs;
+                                        const net::C2S_ClientAckPacket ack{
+                                            .ackedSnapshotSeq = batch->header.snapshotSeq,
+                                            .rttMs            = rttEstimator_.srttRounded(),
+                                            .jitterMs         = rttEstimator_.jitterRounded(),
+                                            .lossPermille     = rttEstimator_.lossPermille(),
+                                            .reserved         = 0,
+                                        };
+                                        const std::size_t bytes = net::serializePacket(
+                                            txBuf, net::PacketType::C2S_ClientAck,
+                                            net::NetworkChannel::Movement, ++txSeq, ackNowMs, ack);
+                                        if (bytes > 0) {
+                                            if (ENetPacket* pkt = enet_packet_create(txBuf.data(), bytes, 0)) {
+                                                if (enet_peer_send(peer, static_cast<enet_uint8>(net::NetworkChannel::Movement), pkt) != 0) {
+                                                    enet_packet_destroy(pkt);
+                                                }
+                                            }
+                                        }
+                                    }
+                                }
+                                break;
+                            case net::PacketType::S2C_NetworkPong:
+                                if (const auto pong = net::parsePayload<net::S2C_NetworkPongPacket>(dgram, *hdr)) {
+                                    const uint64_t nowMs = currentUtcMs();
+                                    if (nowMs >= pong->clientSendMs) {
+                                        rttEstimator_.onSample(static_cast<float>(nowMs - pong->clientSendMs));
+                                    }
+                                    rttEstimator_.recordReceived();
+                                    netJitterMs_.store(rttEstimator_.jitterMs(), std::memory_order_relaxed);
+                                }
+                                break;
+                            case net::PacketType::S2C_NetStats:
+                                if (const auto stats = net::parsePayload<net::S2C_NetStatsPacket>(dgram, *hdr)) {
+                                    serverRttMs_.store(stats->yourRttMs, std::memory_order_relaxed);
+                                    serverJitterMs_.store(stats->yourJitterMs, std::memory_order_relaxed);
+                                    serverLossPermille_.store(stats->yourLossPermille, std::memory_order_relaxed);
+                                }
+                                break;
+                            case net::PacketType::S2C_Disconnect:
+                                if (const auto disc = net::parsePayload<net::S2C_DisconnectPacket>(dgram, *hdr)) {
+                                    disconnectReason_.store(static_cast<uint8_t>(disc->reason),
+                                                            std::memory_order_relaxed);
+                                    sessionEnded_.store(true, std::memory_order_relaxed);
+                                    netRunning_.store(false, std::memory_order_relaxed);
                                 }
                                 break;
                             case net::PacketType::S2C_HitConfirm:
@@ -367,30 +487,71 @@ private:
                         }
                     }
                     enet_packet_destroy(ev.packet);
+                } else if (ev.type == ENET_EVENT_TYPE_DISCONNECT) {
+                    helloConnected_ = false;
+                    sessionEnded_.store(true, std::memory_order_relaxed);
+                    netRunning_.store(false, std::memory_order_relaxed);
                 }
             }
 
-            // Drain outbound queues -> ENet
+            // Leave promptly on kick/server shutdown instead of spinning on a dead peer.
+            if (sessionEnded_.load(std::memory_order_relaxed)) {
+                break;
+            }
+
+            // Unauthenticated retry: a rate-limited or lost Hello must not strand us.
+            if (helloConnected_ && localPlayerId_.load(std::memory_order_relaxed) == net::kInvalidPlayerId) {
+                const uint64_t retryNow = currentUtcMs();
+                if (retryNow - lastHelloSentMs_ >= 1000ULL) {
+                    sendHello();
+                }
+            }
+
+            // 1 Hz RTT probe (also drives client-side loss estimation).
+            const uint64_t loopNowMs = currentUtcMs();
+            if (loopNowMs - lastPingSentMs_ >= 1000ULL) {
+                lastPingSentMs_ = loopNowMs;
+                rttEstimator_.recordSent();
+                sendControl(net::PacketType::C2S_NetworkPing,
+                            net::C2S_NetworkPingPacket{.clientSendMs = loopNowMs, .clientTick = 0},
+                            false);
+            }
+
+            // Drain outbound queues -> ENet. Data-plane packets are only valid once
+            // the server has assigned our player id; pre-auth entries are discarded.
+            const bool authedClient =
+                localPlayerId_.load(std::memory_order_relaxed) != net::kInvalidPlayerId;
+
             net::C2S_PlayerInputPacket outInput{};
             while (txInputs_.pop(outInput)) {
+                if (!authedClient) {
+                    continue;
+                }
                 const std::size_t bytes = net::serializePacket(
                     txBuf, net::PacketType::C2S_PlayerInput, net::NetworkChannel::Movement, ++txSeq, currentUtcMs(), outInput
                 );
                 if (bytes > 0) {
                     if (ENetPacket* pkt = enet_packet_create(txBuf.data(), bytes, 0)) {
-                        enet_peer_send(peer, static_cast<enet_uint8>(net::NetworkChannel::Movement), pkt);
+                        if (enet_peer_send(peer, static_cast<enet_uint8>(net::NetworkChannel::Movement), pkt) != 0) {
+                            enet_packet_destroy(pkt);
+                        }
                     }
                 }
             }
 
             net::C2S_LootInteractPacket outLoot{};
             while (txLootInteracts_.pop(outLoot)) {
+                if (!authedClient) {
+                    continue;
+                }
                 const std::size_t bytes = net::serializePacket(
                     txBuf, net::PacketType::C2S_LootInteract, net::NetworkChannel::Gameplay, ++txSeq, currentUtcMs(), outLoot
                 );
                 if (bytes > 0) {
                     if (ENetPacket* pkt = enet_packet_create(txBuf.data(), bytes, ENET_PACKET_FLAG_RELIABLE)) {
-                        enet_peer_send(peer, static_cast<enet_uint8>(net::NetworkChannel::Gameplay), pkt);
+                        if (enet_peer_send(peer, static_cast<enet_uint8>(net::NetworkChannel::Gameplay), pkt) != 0) {
+                            enet_packet_destroy(pkt);
+                        }
                     }
                 }
             }
@@ -412,7 +573,7 @@ private:
     LobbyLoadoutManager   lobbyManager_{};
     net::MatchState       currentMatchState_ = net::MatchState::Lobby;
 
-    LockFreeRingBuffer<TimestampedPlayerState, 256>         rxPlayerStates_{};
+    LockFreeRingBuffer<TimestampedPlayerState, 1024>        rxPlayerStates_{};
     LockFreeRingBuffer<net::S2C_LootSpawnBatchPacket, 32>   rxLootBatches_{};
     LockFreeRingBuffer<net::S2C_LootStateUpdatePacket, 128> rxLootUpdates_{};
     LockFreeRingBuffer<net::S2C_LoadoutSyncPacket, 32>      rxLoadoutSyncs_{};
@@ -421,6 +582,26 @@ private:
     LockFreeRingBuffer<net::S2C_EmissionZonePacket, 16>     rxEmissionZones_{};
     LockFreeRingBuffer<net::C2S_PlayerInputPacket, 64>      txInputs_{};
     LockFreeRingBuffer<net::C2S_LootInteractPacket, 16>     txLootInteracts_{};
+
+    // Netcode quality telemetry (network thread writes, game thread reads)
+    net::RttEstimator     rttEstimator_{};
+    std::atomic<float>    netJitterMs_{0.0f};
+    std::atomic<uint16_t> serverRttMs_{0};
+    std::atomic<uint16_t> serverJitterMs_{0};
+    std::atomic<uint16_t> serverLossPermille_{0};
+    std::atomic<uint32_t> lastSnapshotSeq_{0};
+    std::atomic<bool>     sessionEnded_{false};
+    std::atomic<uint8_t>  disconnectReason_{0};
+    uint64_t              lastPingSentMs_ = 0;
+    uint64_t              lastAckSentMs_  = 0;
+    uint64_t              lastHelloSentMs_ = 0; // network thread only
+    bool                  helloConnected_  = false; // network thread only
+
+    // Game-thread only
+    uint16_t appliedLocalPlayerId_  = net::kInvalidPlayerId;
+    bool     sessionEndLogged_      = false;
+    float    inputSendAccumSec_     = 0.0f;
+    float    smoothedInterpDelayMs_ = 50.0f;
 
     security::SessionIpcToken sessionToken_{};
     bool                      hasLauncherToken_ = false;

@@ -20,6 +20,7 @@ endfunction()
 
 # Phase 1: /Shared Binary Protocol, .chcol Collision & Quantization
 chornobyl_add_test(TestSharedPackets TestSharedPackets.cpp)
+chornobyl_add_test(TestNetworkQos TestNetworkQos.cpp)
 chornobyl_add_test(TestWorldCollision TestWorldCollision.cpp)
 chornobyl_add_test(TestGameTypes TestGameTypes.cpp)
 
@@ -34,6 +35,18 @@ chornobyl_add_test(TestZeroAlloc
 )
 target_include_directories(TestZeroAlloc PRIVATE $<$<BOOL:${enet_SOURCE_DIR}>:${enet_SOURCE_DIR}/include>)
 target_link_libraries(TestZeroAlloc PRIVATE enet)
+
+# End-to-end loopback: 3-way auth, batched snapshots, acks, ping/pong, rate limiting
+chornobyl_add_test(TestNetcodeLoopback
+    TestNetcodeLoopback.cpp
+    "${CMAKE_SOURCE_DIR}/Dedicated-Server/src/ServerCore.cpp"
+    "${CMAKE_SOURCE_DIR}/Dedicated-Server/src/LootManager.cpp"
+    "${CMAKE_SOURCE_DIR}/Dedicated-Server/src/LootManagerSnap.cpp"
+    "${CMAKE_SOURCE_DIR}/Dedicated-Server/src/SpatialWorld.cpp"
+    "${CMAKE_SOURCE_DIR}/Dedicated-Server/src/LagCompensator.cpp"
+)
+target_include_directories(TestNetcodeLoopback PRIVATE $<$<BOOL:${enet_SOURCE_DIR}>:${enet_SOURCE_DIR}/include>)
+target_link_libraries(TestNetcodeLoopback PRIVATE enet)
 
 chornobyl_add_test(TestSpatialAndLag
     TestSpatialAndLag.cpp

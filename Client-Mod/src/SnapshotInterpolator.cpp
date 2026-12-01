@@ -50,8 +50,8 @@ bool SnapshotInterpolator::sampleInterpolated(
         return false;
     }
 
-    const uint64_t targetMs = (renderTimeMs > kInterpolationDelayMs)
-        ? (renderTimeMs - kInterpolationDelayMs)
+    const uint64_t targetMs = (renderTimeMs > interpolationDelayMs_)
+        ? (renderTimeMs - interpolationDelayMs_)
         : 0ULL;
 
     const std::size_t oldestIdx = (count_ == kEntitySnapshotRingSize) ? head_ : 0;

@@ -45,6 +45,20 @@
 
 ---
 
+## Netcode QoS (Protocol v3)
+
+Competitive-grade transport on top of ENet UDP:
+
+- **Batched, interest-tiered snapshots** — one datagram per observer per tick, packed with up to 24 player states; update rate scales by distance (60 Hz near, ~20 Hz mid, ~5 Hz far, culled past 2 km) via per-observer priority accumulators.
+- **Per-client bandwidth budgets** and **per-peer token-bucket rate limiting** to keep 100-player egress bounded and absorb packet floods.
+- **RTT / jitter / loss telemetry** — 1 Hz ping-pong, snapshot acks, 2 s `S2C_NetStats`, and client-side **adaptive interpolation delay** driven by measured jitter.
+- **Anti-abuse by construction** — 3-way HMAC challenge/response with pre-auth staging (unauthenticated peers cannot exhaust lobby slots), 64-entry anti-replay windows, speed-hack auto-kick, and HMAC-secured server registration against the Master Server.
+- **Load-aware matchmaking** — fill ratio + heartbeat freshness + tick health + preferred-zone scoring, with peer-bound heartbeats and stable server IDs.
+
+Full specification: [`Docs/INFRASTRUCTURE_SPEC.md` §6](Docs/INFRASTRUCTURE_SPEC.md).
+
+---
+
 ## Repository Structure
 
 | Directory | Purpose |

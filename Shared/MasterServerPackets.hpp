@@ -9,6 +9,7 @@
 #include "NetworkPackets.hpp"
 
 #include <array>
+#include <bit>
 #include <cstddef>
 #include <cstdint>
 #include <cstring>
@@ -19,9 +20,10 @@
 namespace chornobyl::master {
 
 inline constexpr uint16_t kMasterProtocolMagic   = 0x4D53; // 'MS'
-inline constexpr uint16_t kMasterProtocolVersion = 1;
+inline constexpr uint16_t kMasterProtocolVersion = 2;
 inline constexpr uint16_t kDefaultMasterPort     = 17770;
 inline constexpr uint64_t kServerHeartbeatTimeoutMs = 10000; // 10s timeout
+inline constexpr uint64_t kServerRegistrationWindowMs = 60000; // Replay window
 inline constexpr std::size_t kMaxRegisteredServers = 64;
 
 enum class MasterPacketType : uint8_t {
@@ -78,8 +80,10 @@ struct ServerRegisterReqPacket {
     net::MatchState   matchState     = net::MatchState::Lobby;
     float             avgTickMs      = 16.66f;
     std::array<char, 32> serverName{};
+    uint64_t          timestampUtcMs = 0;
+    std::array<uint8_t, 32> authDigest{}; // HMAC-SHA256 over name|port|zone|timestamp
 };
-static_assert(sizeof(ServerRegisterReqPacket) == 44);
+static_assert(sizeof(ServerRegisterReqPacket) == 84);
 
 struct ServerRegisterRespPacket {
     uint8_t  success              = 0; // 1 = registered
@@ -199,6 +203,46 @@ template <typename TPayload>
     TPayload payload{};
     std::memcpy(&payload, datagram.data() + sizeof(MasterPacketHeader), sizeof(TPayload));
     return payload;
+}
+
+// ---------------------------------------------------------------------------
+// Server registration authentication (HMAC-SHA256 over name|port|zone|time)
+// ---------------------------------------------------------------------------
+
+/// Signs every field the master copies into the listing, not just the identity,
+/// so replaying a sniffed registration cannot tamper with player counts/state.
+[[nodiscard]] constexpr std::array<uint8_t, 32> computeServerRegistrationProof(
+    const std::array<char, 32>& serverName,
+    uint16_t gamePort,
+    MapCropZone zone,
+    uint16_t maxPlayers,
+    uint16_t currentPlayers,
+    net::MatchState matchState,
+    float avgTickMs,
+    uint64_t timestampUtcMs,
+    std::span<const uint8_t> authKey) noexcept
+{
+    std::array<uint8_t, 32 + 2 + 1 + 2 + 2 + 1 + 4 + 8> message{};
+    for (std::size_t i = 0; i < serverName.size(); ++i) {
+        message[i] = static_cast<uint8_t>(static_cast<unsigned char>(serverName[i]));
+    }
+    message[32] = static_cast<uint8_t>(gamePort & 0xFFU);
+    message[33] = static_cast<uint8_t>((gamePort >> 8) & 0xFFU);
+    message[34] = static_cast<uint8_t>(zone);
+    message[35] = static_cast<uint8_t>(maxPlayers & 0xFFU);
+    message[36] = static_cast<uint8_t>((maxPlayers >> 8) & 0xFFU);
+    message[37] = static_cast<uint8_t>(currentPlayers & 0xFFU);
+    message[38] = static_cast<uint8_t>((currentPlayers >> 8) & 0xFFU);
+    message[39] = static_cast<uint8_t>(matchState);
+
+    const uint32_t avgTickBits = std::bit_cast<uint32_t>(avgTickMs);
+    for (std::size_t i = 0; i < 4; ++i) {
+        message[40 + i] = static_cast<uint8_t>((avgTickBits >> (i * 8)) & 0xFFU);
+    }
+    for (std::size_t i = 0; i < 8; ++i) {
+        message[44 + i] = static_cast<uint8_t>((timestampUtcMs >> (i * 8)) & 0xFFU);
+    }
+    return chornobyl::crypto::hmacSha256(authKey, message);
 }
 
 } // namespace chornobyl::master
