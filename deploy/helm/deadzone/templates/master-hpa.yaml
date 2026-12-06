@@ -1,0 +1,22 @@
+{{- if .Values.master.hpa.enabled }}
+apiVersion: autoscaling/v2
+kind: HorizontalPodAutoscaler
+metadata:
+  name: {{ include "deadzone.fullname" . }}-master
+  labels:
+    {{- include "deadzone.labels" . | nindent 4 }}
+spec:
+  scaleTargetRef:
+    apiVersion: apps/v1
+    kind: Deployment
+    name: {{ include "deadzone.fullname" . }}-master
+  minReplicas: {{ .Values.master.hpa.minReplicas }}
+  maxReplicas: {{ .Values.master.hpa.maxReplicas }}
+  metrics:
+    - type: Resource
+      resource:
+        name: cpu
+        target:
+          type: Utilization
+          averageUtilization: {{ .Values.master.hpa.targetCPUUtilizationPercentage }}
+{{- end }}

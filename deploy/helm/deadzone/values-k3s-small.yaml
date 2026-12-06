@@ -1,0 +1,28 @@
+# Small single-node k3s (e.g. 4 vCPU / 4 GB RAM VPS)
+# Note: Control plane (2x master + Postgres) consumes ~0.3-0.5 vCPU and ~400 MiB RAM overhead.
+master:
+  replicas: 2
+  pdb:
+    enabled: true
+    minAvailable: 1
+  resources:
+    requests:
+      cpu: "100m"
+      memory: "64Mi"
+    limits:
+      cpu: "300m"
+      memory: "256Mi"
+
+agones:
+  enabled: true
+  fleet:
+    replicas: 4
+    maxPlayersPerLobby: 300
+    tickRateHz: 30
+    resources:
+      requests:
+        cpu: "500m"
+        memory: "128Mi"
+      limits:
+        cpu: "500m"
+        memory: "128Mi"

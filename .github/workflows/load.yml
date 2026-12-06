@@ -1,0 +1,57 @@
+name: Heavy 60Hz Load Ladder
+
+on:
+  workflow_dispatch:
+    inputs:
+      lobbies:
+        description: "Number of 300-player lobbies"
+        required: true
+        default: "1"
+      duration_secs:
+        description: "Duration per step (seconds)"
+        required: true
+        default: "60"
+      seed:
+        description: "RNG seed"
+        required: true
+        default: "777"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: load-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  load-ladder:
+    name: 60Hz Load Test
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - uses: dtolnay/rust-toolchain@39008827e6b4319a349e9a42dfc90579dd25f1ca # stable
+      - uses: Swatinem/rust-cache@e9d7b9f1e587218970671bac74e5511ed9506e6a # v2
+        with:
+          workspaces: Control-Plane
+      - name: Build release binaries
+        working-directory: Control-Plane
+        run: cargo build --release --locked --bin deadzone-server --bin loadtest
+      - name: Run 60Hz load test
+        run: |
+          ulimit -n 65535
+          ./Control-Plane/target/release/deadzone-server --lobbies "${{ inputs.lobbies }}" --tick-rate 60 > /tmp/server.log 2>&1 &
+          SRV_PID=$!
+          sleep 1
+          ./Control-Plane/target/release/loadtest --lobbies "${{ inputs.lobbies }}" --players 300 --tick-rate 60 --seed "${{ inputs.seed }}" --duration "${{ inputs.duration_secs }}" --pid "$SRV_PID" | tee /tmp/loadtest-report.txt
+          curl -s http://127.0.0.1:8088/api/lobbies > /tmp/lobby-telemetry.json
+          kill "$SRV_PID" || true
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        if: always()
+        with:
+          name: load-baseline
+          path: |
+            /tmp/loadtest-report.txt
+            /tmp/lobby-telemetry.json

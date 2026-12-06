@@ -1,6 +1,12 @@
 # Build output
 build/
-bin/
+build-tsan/
+/bin/
+!Control-Plane/src/bin/
+Control-Plane/target/
+*.db
+*.db-shm
+*.db-wal
 lib/
 *.o
 *.obj

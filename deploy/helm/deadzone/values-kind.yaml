@@ -1,0 +1,32 @@
+# Local multi-node kind cluster (used by e2e-chaos.yml and local testing)
+image:
+  repository: deadzone-server
+  tag: "ci"
+  pullPolicy: IfNotPresent
+
+master:
+  replicas: 2
+  pdb:
+    enabled: true
+    minAvailable: 1
+  resources:
+    requests:
+      cpu: "100m"
+      memory: "64Mi"
+    limits:
+      cpu: "500m"
+      memory: "256Mi"
+
+agones:
+  enabled: true
+  fleet:
+    replicas: 6
+    maxPlayersPerLobby: 30
+    tickRateHz: 60
+    resources:
+      requests:
+        cpu: "150m"
+        memory: "64Mi"
+      limits:
+        cpu: "150m"
+        memory: "64Mi"

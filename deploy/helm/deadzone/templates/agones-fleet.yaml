@@ -1,0 +1,113 @@
+{{- if .Values.agones.enabled }}
+apiVersion: agones.dev/v1
+kind: Fleet
+metadata:
+  name: {{ include "deadzone.fullname" . }}-gameserver
+  labels:
+    {{- include "deadzone.labels" . | nindent 4 }}
+    app.kubernetes.io/component: gameserver
+spec:
+  replicas: {{ .Values.agones.fleet.replicas }}
+  scheduling: Packed
+  strategy:
+    type: RollingUpdate
+    rollingUpdate:
+      maxSurge: 25%
+      maxUnavailable: 0
+  template:
+    metadata:
+      labels:
+        {{- include "deadzone.labels" . | nindent 8 }}
+        app.kubernetes.io/component: gameserver
+    spec:
+      ports:
+        - name: game-udp
+          portPolicy: Dynamic
+          containerPort: 7777
+          protocol: UDP
+      health:
+        disabled: false
+        initialDelaySeconds: 5
+        periodSeconds: 5
+        failureThreshold: 3
+      {{- if .Values.agones.fleet.counters.enabled }}
+      counters:
+        matches:
+          count: 0
+          capacity: {{ .Values.agones.fleet.counters.matchesCapacity }}
+      {{- end }}
+      template:
+        spec:
+          serviceAccountName: {{ include "deadzone.fullname" . }}-gameserver
+          terminationGracePeriodSeconds: 15
+          securityContext:
+            runAsNonRoot: true
+            runAsUser: 65532
+            runAsGroup: 65532
+            fsGroup: 65532
+            seccompProfile:
+              type: RuntimeDefault
+          containers:
+            - name: gameserver
+              image: "{{ .Values.image.repository }}:{{ .Values.image.tag }}"
+              imagePullPolicy: {{ .Values.image.pullPolicy }}
+              securityContext:
+                allowPrivilegeEscalation: false
+                readOnlyRootFilesystem: true
+                capabilities:
+                  drop: ["ALL"]
+              ports:
+                - name: http-metrics
+                  containerPort: 8088
+                  protocol: TCP
+              env:
+                - name: HTTP_BIND_ADDR
+                  value: "0.0.0.0:8088"
+                - name: UDP_BIND_IP
+                  value: "0.0.0.0"
+                - name: UDP_BASE_PORT
+                  value: "7777"
+                - name: LOBBY_COUNT
+                  value: "1"
+                - name: MAX_PLAYERS_PER_LOBBY
+                  value: "{{ .Values.agones.fleet.maxPlayersPerLobby }}"
+                - name: TICK_RATE_HZ
+                  value: "{{ .Values.agones.fleet.tickRateHz }}"
+                - name: SHUTDOWN_GRACE_SECS
+                  value: "{{ .Values.agones.fleet.shutdownGraceSecs }}"
+                - name: MIN_PROTOCOL_VERSION
+                  value: "{{ .Values.protocol.minVersion }}"
+                - name: REQUIRE_SIGNED_TICKETS
+                  value: "{{ if .Values.secrets.existingSecret }}true{{ else }}false{{ end }}"
+                {{- if .Values.secrets.existingSecret }}
+                - name: TICKET_VERIFY_PUBLIC_KEYS
+                  valueFrom:
+                    secretKeyRef:
+                      name: {{ .Values.secrets.existingSecret }}
+                      key: TICKET_VERIFY_PUBLIC_KEYS
+                {{- end }}
+                {{- if .Values.agones.fleet.collisionDataPath }}
+                - name: COLLISION_DATA_PATH
+                  value: "{{ .Values.agones.fleet.collisionDataPath }}"
+                {{- end }}
+              livenessProbe:
+                httpGet:
+                  path: /healthz
+                  port: http-metrics
+                initialDelaySeconds: 5
+                periodSeconds: 10
+              readinessProbe:
+                httpGet:
+                  path: /readyz
+                  port: http-metrics
+                initialDelaySeconds: 3
+                periodSeconds: 5
+              resources:
+                {{- toYaml .Values.agones.fleet.resources | nindent 16 }}
+              volumeMounts:
+                - name: tmp
+                  mountPath: /tmp
+          volumes:
+            - name: tmp
+              emptyDir: {}
+{{- end }}

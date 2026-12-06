@@ -1,0 +1,17 @@
+apiVersion: v1
+kind: Service
+metadata:
+  name: {{ include "deadzone.fullname" . }}-master
+  labels:
+    {{- include "deadzone.labels" . | nindent 4 }}
+    app.kubernetes.io/component: master
+spec:
+  type: ClusterIP
+  selector:
+    app.kubernetes.io/instance: {{ .Release.Name }}
+    app.kubernetes.io/component: master
+  ports:
+    - name: http
+      port: {{ .Values.master.port }}
+      targetPort: http
+      protocol: TCP

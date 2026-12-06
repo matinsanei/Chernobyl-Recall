@@ -1,0 +1,52 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: deadzone-postgres
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: deadzone-postgres
+  template:
+    metadata:
+      labels:
+        app: deadzone-postgres
+    spec:
+      containers:
+        - name: postgres
+          image: postgres:16-alpine
+          ports:
+            - containerPort: 5432
+          env:
+            - name: POSTGRES_USER
+              value: deadzone
+            - name: POSTGRES_PASSWORD
+              valueFrom:
+                secretKeyRef:
+                  name: deadzone-pg-secret
+                  key: POSTGRES_PASSWORD
+            - name: POSTGRES_DB
+              value: deadzone
+          readinessProbe:
+            exec:
+              command: ["pg_isready", "-U", "deadzone"]
+            initialDelaySeconds: 3
+            periodSeconds: 5
+          resources:
+            requests:
+              cpu: "100m"
+              memory: "128Mi"
+            limits:
+              cpu: "500m"
+              memory: "512Mi"
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: deadzone-postgres
+spec:
+  selector:
+    app: deadzone-postgres
+  ports:
+    - port: 5432
+      targetPort: 5432

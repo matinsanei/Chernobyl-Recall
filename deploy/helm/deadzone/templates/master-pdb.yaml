@@ -1,0 +1,14 @@
+{{- if .Values.master.pdb.enabled }}
+apiVersion: policy/v1
+kind: PodDisruptionBudget
+metadata:
+  name: {{ include "deadzone.fullname" . }}-master
+  labels:
+    {{- include "deadzone.labels" . | nindent 4 }}
+spec:
+  minAvailable: {{ .Values.master.pdb.minAvailable }}
+  selector:
+    matchLabels:
+      app.kubernetes.io/instance: {{ .Release.Name }}
+      app.kubernetes.io/component: master
+{{- end }}

@@ -1,0 +1,31 @@
+services:
+  deadzone-server:
+    build:
+      context: ./Control-Plane
+      dockerfile: Dockerfile
+    container_name: deadzone-standalone
+    restart: unless-stopped
+    ports:
+      - "8088:8088/tcp"
+      - "7777:7777/udp"
+    environment:
+      HTTP_BIND_ADDR: "0.0.0.0:8088"
+      UDP_BIND_IP: "0.0.0.0"
+      UDP_BASE_PORT: "7777"
+      LOBBY_COUNT: "1"
+      MAX_PLAYERS_PER_LOBBY: "300"
+      TICK_RATE_HZ: "60"
+      DB_PATH: "/data/deadzone_cluster.db"
+      SHUTDOWN_GRACE_SECS: "10"
+    volumes:
+      - deadzone_data:/data
+    read_only: true
+    tmpfs:
+      - /tmp
+    security_opt:
+      - no-new-privileges:true
+    cap_drop:
+      - ALL
+
+volumes:
+  deadzone_data:
