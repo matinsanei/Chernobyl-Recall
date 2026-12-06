@@ -13,24 +13,39 @@ use crate::models::{
 
 #[derive(Clone)]
 pub struct PostgresStore {
+    database_url: String,
     client: Arc<Mutex<Client>>,
 }
 
 impl PostgresStore {
-    pub async fn connect(database_url: &str) -> Result<Self, StoreError> {
+    async fn connect_raw(database_url: &str) -> Result<Client, StoreError> {
         let (client, connection) = tokio_postgres::connect(database_url, NoTls).await?;
         tokio::spawn(async move {
             if let Err(e) = connection.await {
                 error!("[STORE:POSTGRES] Connection error: {}", e);
             }
         });
+        Ok(client)
+    }
 
+    pub async fn connect(database_url: &str) -> Result<Self, StoreError> {
+        let client = Self::connect_raw(database_url).await?;
         let store = Self {
+            database_url: database_url.to_string(),
             client: Arc::new(Mutex::new(client)),
         };
         store.migrate().await?;
         info!("[STORE:POSTGRES] Schema migrations applied successfully.");
         Ok(store)
+    }
+
+    async fn client(&self) -> Result<tokio::sync::MutexGuard<'_, Client>, StoreError> {
+        let mut guard = self.client.lock().await;
+        if guard.is_closed() {
+            info!("[STORE:POSTGRES] Connection closed; reconnecting...");
+            *guard = Self::connect_raw(&self.database_url).await?;
+        }
+        Ok(guard)
     }
 
     async fn migrate(&self) -> Result<(), StoreError> {
@@ -153,7 +168,7 @@ impl PostgresStore {
 #[async_trait]
 impl ControlPlaneStore for PostgresStore {
     async fn ping(&self) -> Result<(), StoreError> {
-        let client = self.client.lock().await;
+        let client = self.client().await?;
         client.query_one("SELECT 1", &[]).await?;
         Ok(())
     }
@@ -163,7 +178,7 @@ impl ControlPlaneStore for PostgresStore {
     }
 
     async fn get_account_by_callsign(&self, callsign: &str) -> Result<Option<Account>, StoreError> {
-        let client = self.client.lock().await;
+        let client = self.client().await?;
         let row = client
             .query_opt(
                 "SELECT id, callsign, faction, hwid, ip_address, mmr, rank_tier, created_at, is_banned
@@ -196,7 +211,7 @@ impl ControlPlaneStore for PostgresStore {
             return Ok(acc);
         }
 
-        let client = self.client.lock().await;
+        let client = self.client().await?;
         let new_id = uuid::Uuid::new_v4().to_string();
         let now = chrono::Utc::now().to_rfc3339();
         client
@@ -239,7 +254,7 @@ impl ControlPlaneStore for PostgresStore {
         hwid: &str,
         ip: &str,
     ) -> Result<BanCheckResult, StoreError> {
-        let client = self.client.lock().await;
+        let client = self.client().await?;
         let now = chrono::Utc::now().to_rfc3339();
         let row = client
             .query_opt(
@@ -267,7 +282,7 @@ impl ControlPlaneStore for PostgresStore {
     }
 
     async fn insert_ban(&self, ban: NewBan<'_>) -> Result<String, StoreError> {
-        let client = self.client.lock().await;
+        let client = self.client().await?;
         let id = uuid::Uuid::new_v4().to_string();
         let now = chrono::Utc::now();
         let created_at = now.to_rfc3339();
@@ -304,7 +319,7 @@ impl ControlPlaneStore for PostgresStore {
     }
 
     async fn get_loadout(&self, account_id: &str) -> Result<Option<Loadout>, StoreError> {
-        let client = self.client.lock().await;
+        let client = self.client().await?;
         let row = client
             .query_opt(
                 "SELECT id, account_id, primary_weapon, secondary_weapon, armor_suit, anomaly_detector, attachments_json, updated_at
@@ -334,7 +349,7 @@ impl ControlPlaneStore for PostgresStore {
         detector: &str,
         attachments: &str,
     ) -> Result<bool, StoreError> {
-        let client = self.client.lock().await;
+        let client = self.client().await?;
         let now = chrono::Utc::now().to_rfc3339();
         let updated = client
             .execute(
@@ -354,7 +369,7 @@ impl ControlPlaneStore for PostgresStore {
         details: &str,
         match_id: Option<&str>,
     ) -> Result<String, StoreError> {
-        let client = self.client.lock().await;
+        let client = self.client().await?;
         let id = uuid::Uuid::new_v4().to_string();
         let now = chrono::Utc::now().to_rfc3339();
         client
@@ -368,7 +383,7 @@ impl ControlPlaneStore for PostgresStore {
     }
 
     async fn save_chat_message(&self, msg: &ChatMessagePayload) -> Result<(), StoreError> {
-        let client = self.client.lock().await;
+        let client = self.client().await?;
         client
             .execute(
                 "INSERT INTO chat_messages (id, channel_type, channel_id, sender_id, sender_callsign, sender_faction, content, timestamp)
@@ -394,7 +409,7 @@ impl ControlPlaneStore for PostgresStore {
         channel_id: &str,
         limit: u32,
     ) -> Result<Vec<ChatMessagePayload>, StoreError> {
-        let client = self.client.lock().await;
+        let client = self.client().await?;
         let safe_limit = i64::from(limit.clamp(1, 200));
         let rows = client
             .query(
@@ -424,7 +439,7 @@ impl ControlPlaneStore for PostgresStore {
     }
 
     async fn get_servers(&self) -> Result<Vec<GameServerInstance>, StoreError> {
-        let client = self.client.lock().await;
+        let client = self.client().await?;
         let rows = client
             .query(
                 "SELECT id, name, host, port, region, status, current_players, max_players, ping_ms, cpu_percent, memory_mb, last_heartbeat
@@ -453,7 +468,7 @@ impl ControlPlaneStore for PostgresStore {
     }
 
     async fn upsert_server(&self, server: &GameServerInstance) -> Result<(), StoreError> {
-        let client = self.client.lock().await;
+        let client = self.client().await?;
         let port = i32::from(server.port);
         let cur = server.current_players as i32;
         let max = server.max_players as i32;
@@ -489,7 +504,7 @@ impl ControlPlaneStore for PostgresStore {
     }
 
     async fn enqueue_ticket(&self, ticket: &MatchTicket) -> Result<(), StoreError> {
-        let client = self.client.lock().await;
+        let client = self.client().await?;
         let party_size = ticket.party_size as i32;
         client
             .execute(
@@ -522,7 +537,7 @@ impl ControlPlaneStore for PostgresStore {
     }
 
     async fn cancel_ticket(&self, account_id: &str) -> Result<bool, StoreError> {
-        let client = self.client.lock().await;
+        let client = self.client().await?;
         let deleted = client
             .execute(
                 "DELETE FROM matchmaking_tickets WHERE account_id = $1",
@@ -536,7 +551,7 @@ impl ControlPlaneStore for PostgresStore {
         &self,
         account_id: &str,
     ) -> Result<(bool, u32, Option<MatchAssignment>), StoreError> {
-        let client = self.client.lock().await;
+        let client = self.client().await?;
         if let Some(row) = client
             .query_opt(
                 "SELECT queued_at FROM matchmaking_tickets WHERE account_id = $1",
@@ -585,7 +600,7 @@ impl ControlPlaneStore for PostgresStore {
         default_host: &str,
         default_port: u16,
     ) -> Result<Vec<FormedMatch>, StoreError> {
-        let mut client = self.client.lock().await;
+        let mut client = self.client().await?;
         let tx = client.transaction().await?;
         // Use FOR UPDATE SKIP LOCKED so concurrent stateless master replicas never double-match
         let rows = tx
@@ -680,7 +695,7 @@ impl ControlPlaneStore for PostgresStore {
     }
 
     async fn submit_match_result(&self, result: &MatchResultPayload) -> Result<bool, StoreError> {
-        let client = self.client.lock().await;
+        let client = self.client().await?;
         let now = chrono::Utc::now().to_rfc3339();
         let dur = result.duration_secs as i32;
         let elims = result.total_eliminations as i32;
