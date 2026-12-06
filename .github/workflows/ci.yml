@@ -97,7 +97,7 @@ jobs:
           "-DCHORNOBYL_BUILD_CLIENT_MOD=ON"
           "-DCHORNOBYL_BUILD_TESTS=ON"
       - name: Build All Targets (Release, /W4 /WX)
-        run: cmake --build build --config Release -j
+        run: cmake --build build --config Release -j 2
       - name: Run CTest Suite (Release)
         run: ctest --test-dir build -C Release --output-on-failure
 
