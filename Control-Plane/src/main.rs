@@ -1,3 +1,4 @@
+mod agones;
 mod api;
 mod chat;
 mod lobby;
@@ -80,6 +81,9 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         .ok()
         .and_then(|v| v.parse().ok())
         .unwrap_or(10);
+    let agones_sdk_port: Option<u16> = std::env::var("AGONES_SDK_HTTP_PORT")
+        .ok()
+        .and_then(|v| v.parse().ok());
     let min_protocol_version: u16 = std::env::var("MIN_PROTOCOL_VERSION")
         .ok()
         .and_then(|v| v.parse().ok())
@@ -180,6 +184,10 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         lobbies.push(lobby);
     }
 
+    if let Some(port) = agones_sdk_port {
+        agones::spawn_agones_lifecycle(port);
+    }
+
     let state = AppState {
         store: store.clone(),
         matchmaker: matchmaker.clone(),
@@ -234,6 +242,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
             lobbies,
             store,
             shutdown_grace_secs,
+            agones_sdk_port,
         ))
         .await?;
 
@@ -245,6 +254,7 @@ async fn shutdown_signal(
     lobbies: Vec<LobbyEngine>,
     store: DynStore,
     grace_secs: u64,
+    agones_sdk_port: Option<u16>,
 ) {
     let ctrl_c = async {
         let _ = tokio::signal::ctrl_c().await;
@@ -279,5 +289,9 @@ async fn shutdown_signal(
         tracing::warn!("[SHUTDOWN] Store checkpoint warning: {}", e);
     } else {
         info!("[SHUTDOWN] Store checkpointed cleanly.");
+    }
+
+    if let Some(port) = agones_sdk_port {
+        let _ = agones::post_sdk(port, "/shutdown").await;
     }
 }

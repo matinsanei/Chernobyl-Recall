@@ -31,14 +31,15 @@ wait_for_fleet_ready() {
   local deadline=$(( $(date +%s) + FLEET_RECOVERY_TIMEOUT ))
   while [ "$(date +%s)" -lt "$deadline" ]; do
     local ready
-    ready=$(kubectl get pods -n "$NAMESPACE" -l app.kubernetes.io/component=gameserver --field-selector=status.phase=Running -o jsonpath='{range .items[*]}{.status.containerStatuses[0].ready}{"\n"}{end}' | grep -c true || true)
+    ready=$(kubectl get fleet "${RELEASE}-deadzone-gameserver" -n "$NAMESPACE" -o jsonpath='{.status.readyReplicas}' 2>/dev/null || echo "0")
+    ready="${ready:-0}"
     if [ "$ready" -ge "$expected" ]; then
       log "Fleet recovered: $ready/$expected Ready."
       return 0
     fi
     sleep 2
   done
-  log "FAIL: Fleet did not recover to $expected Ready pods within ${FLEET_RECOVERY_TIMEOUT}s"
+  log "FAIL: Fleet did not recover to $expected Ready GameServers within ${FLEET_RECOVERY_TIMEOUT}s"
   return 1
 }
 

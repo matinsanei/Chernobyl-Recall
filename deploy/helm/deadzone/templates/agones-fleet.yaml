@@ -75,6 +75,8 @@ spec:
                   value: "{{ .Values.agones.fleet.tickRateHz }}"
                 - name: SHUTDOWN_GRACE_SECS
                   value: "{{ .Values.agones.fleet.shutdownGraceSecs }}"
+                - name: AGONES_SDK_HTTP_PORT
+                  value: "9358"
                 - name: MIN_PROTOCOL_VERSION
                   value: "{{ .Values.protocol.minVersion }}"
                 - name: REQUIRE_SIGNED_TICKETS
