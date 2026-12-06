@@ -15,6 +15,16 @@ echo "[]" > "$SUMMARY_JSON"
 
 log() { echo "[CHAOS $(date -u +%H:%M:%S)] $*"; }
 
+collect_artifacts() {
+  kubectl get events -n "$NAMESPACE" --sort-by='.lastTimestamp' > "$REPORT_DIR/k8s-events.txt" 2>&1 || true
+  kubectl get pods -n "$NAMESPACE" -o wide > "$REPORT_DIR/k8s-pods.txt" 2>&1 || true
+  kubectl get fleet,gameservers -n "$NAMESPACE" -o wide > "$REPORT_DIR/agones.txt" 2>&1 || true
+  for p in $(kubectl get pods -n "$NAMESPACE" -l 'app.kubernetes.io/instance' -o jsonpath='{.items[*].metadata.name}' 2>/dev/null || true); do
+    kubectl logs -n "$NAMESPACE" "$p" --all-containers=true --tail=200 > "$REPORT_DIR/${p}.log" 2>&1 || true
+  done
+}
+trap collect_artifacts EXIT
+
 # Check optional Chaos Mesh / sch_netem availability
 check_netem() {
   if lsmod 2>/dev/null | grep -q sch_netem || modprobe -n sch_netem >/dev/null 2>&1; then
@@ -94,6 +104,7 @@ verify_idempotent_result() {
 }
 
 check_netem || true
+wait_for_fleet_ready 6
 
 for rep in $(seq 1 "$REPEATS"); do
   SEED=$((SEED_BASE + rep))
@@ -159,13 +170,6 @@ d = json.load(open(p))
 d.append({'rep': $rep, 'seed': $SEED, 'duration_s': $DUR, 'status': 'PASS'})
 json.dump(d, open(p, 'w'), indent=2)
 "
-done
-
-# Collect Prometheus /metrics & events artifacts
-kubectl get events -n "$NAMESPACE" --sort-by='.lastTimestamp' > "$REPORT_DIR/k8s-events.txt" || true
-kubectl get pods -n "$NAMESPACE" -o wide > "$REPORT_DIR/k8s-pods.txt" || true
-for p in $(kubectl get pods -n "$NAMESPACE" -l 'app.kubernetes.io/instance' -o jsonpath='{.items[*].metadata.name}'); do
-  kubectl logs -n "$NAMESPACE" "$p" --tail=200 > "$REPORT_DIR/${p}.log" 2>&1 || true
 done
 
 log "ALL CHAOS REPETITIONS PASSED."

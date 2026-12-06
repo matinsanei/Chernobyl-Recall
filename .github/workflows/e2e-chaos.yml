@@ -55,14 +55,16 @@ jobs:
       - name: Deploy Postgres & Secrets (ephemeral CI values)
         run: |
           PG_PASS=$(openssl rand -hex 16)
-          ED_PRIV=$(openssl rand -base64 32)
+          ED_PRIV=$(python3 -c 'import subprocess,base64; pem=subprocess.check_output(["openssl","genpkey","-algorithm","ED25519"]); der=subprocess.check_output(["openssl","pkey","-outform","DER"],input=pem); print(base64.b64encode(der[-32:]).decode()); pub=subprocess.check_output(["openssl","pkey","-pubout","-outform","DER"],input=pem); open("/tmp/ed_pub","w").write(base64.b64encode(pub[-32:]).decode())')
+          ED_PUB=$(cat /tmp/ed_pub)
+          rm -f /tmp/ed_pub
           kubectl create secret generic deadzone-pg-secret --from-literal=POSTGRES_PASSWORD="$PG_PASS"
           kubectl apply -f deploy/k8s/postgres-ci.yaml
           kubectl rollout status deployment/deadzone-postgres --timeout=120s
           kubectl create secret generic deadzone-secrets \
             --from-literal=DATABASE_URL="postgres://deadzone:${PG_PASS}@deadzone-postgres:5432/deadzone" \
             --from-literal=TICKET_SIGNING_PRIVATE_KEY="$ED_PRIV" \
-            --from-literal=TICKET_VERIFY_PUBLIC_KEYS="k1:${ED_PRIV}"
+            --from-literal=TICKET_VERIFY_PUBLIC_KEYS="k1:${ED_PUB}"
 
       - name: Install Dead Zone Helm Chart
         run: |
