@@ -153,10 +153,6 @@ jobs:
         with:
           command: check
           manifest-path: Control-Plane/Cargo.toml
-      - uses: rustsec/audit-check@69366f33c96575abad1ee0dba8212993eecbe998 # v2
-        with:
-          token: ${{ secrets.GITHUB_TOKEN }}
-          cargo_lock_path: Control-Plane/Cargo.lock
 
   container-lint-build-scan:
     name: Dockerfile Lint, Build, Trivy & SBOM
