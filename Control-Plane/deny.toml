@@ -5,6 +5,7 @@ yanked = "warn"
 ignore = [
     { id = "RUSTSEC-2026-0543", reason = "chrono transitive dep via tokio-postgres; tracked for migration to time/jiff" },
     { id = "RUSTSEC-2026-0459", reason = "SQLite WAL mismatched page-size advisory; server opens only its own DB_PATH" },
+    { id = "RUSTSEC-2026-0620", reason = "curve25519-dalek AVX-512 bug only affects nightly; we build on stable Rust" },
 ]
 
 [licenses]

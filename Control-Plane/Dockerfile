@@ -13,7 +13,7 @@ COPY Cargo.toml Cargo.lock ./
 COPY src ./src
 RUN cargo build --release --locked --bin deadzone-server --bin loadtest
 
-FROM gcr.io/distroless/cc-debian12:nonroot AS runtime
+FROM gcr.io/distroless/cc-debian13:nonroot AS runtime
 WORKDIR /app
 COPY --from=builder /app/target/release/deadzone-server /usr/local/bin/deadzone-server
 COPY --from=builder /app/target/release/loadtest /usr/local/bin/loadtest

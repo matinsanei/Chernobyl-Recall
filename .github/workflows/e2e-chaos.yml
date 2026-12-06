@@ -6,7 +6,7 @@ on:
   schedule:
     - cron: "0 3 * * *"
   pull_request:
-    types: [labeled]
+    types: [labeled, synchronize]
 
 permissions:
   contents: read
