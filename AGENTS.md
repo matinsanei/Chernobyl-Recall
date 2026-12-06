@@ -60,7 +60,9 @@ We build from the network core outward. **Cosmetic and gameplay features are str
 | `/Client-Mod` | UE4SS C++20 DLL, `UObject`/`UFunction` hooks, ENet client, local prediction | Authoritative game logic, server-side hit validation |
 | `/Dedicated-Server` | Headless C++20 ENet server, authoritative tick loop, hit validation, zone logic | UE5/UE4SS headers, Windows-only APIs (must compile on Linux & Windows) |
 | `/Launcher-AntiCheat` | Session bootstrapper, Ring-0 AC interface, `Timestamp + Session Hash` proof | Gameplay logic, direct game memory hacks |
-| `/Docs` | Architecture specs, Dumper-7 workflows, milestones | Source code |
+| `/Docs` | Architecture specs, Dumper-7 workflows, milestones, and `Docs/IDEAS.md` (project ideas notebook) | Source code |
+
+> **Ideas Notebook:** Future architectural concepts and community-requested ideas are tracked in [`Docs/IDEAS.md`](Docs/IDEAS.md). Always check it when planning new milestones or community-hosting features.
 
 ---
 
