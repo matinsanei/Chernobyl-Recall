@@ -18,6 +18,7 @@ log() { echo "[CHAOS $(date -u +%H:%M:%S)] $*"; }
 collect_artifacts() {
   kubectl get events -n "$NAMESPACE" --sort-by='.lastTimestamp' > "$REPORT_DIR/k8s-events.txt" 2>&1 || true
   kubectl get pods -n "$NAMESPACE" -o wide > "$REPORT_DIR/k8s-pods.txt" 2>&1 || true
+  kubectl describe pods -n "$NAMESPACE" -l app.kubernetes.io/component=gameserver > "$REPORT_DIR/gameserver-describe.txt" 2>&1 || true
   kubectl get fleet,gameservers -n "$NAMESPACE" -o wide > "$REPORT_DIR/agones.txt" 2>&1 || true
   for p in $(kubectl get pods -n "$NAMESPACE" -l 'app.kubernetes.io/instance' -o jsonpath='{.items[*].metadata.name}' 2>/dev/null || true); do
     kubectl logs -n "$NAMESPACE" "$p" --all-containers=true --tail=200 > "$REPORT_DIR/${p}.log" 2>&1 || true
@@ -133,6 +134,8 @@ for rep in $(seq 1 "$REPEATS"); do
     docker stop "$WORKER_NODE" >/dev/null
     sleep 10
     docker start "$WORKER_NODE" >/dev/null
+    kubectl rollout status deployment/deadzone-postgres -n "$NAMESPACE" --timeout=90s || true
+    kubectl rollout status deployment/${RELEASE}-deadzone-master -n "$NAMESPACE" --timeout=90s || true
     wait_for_fleet_ready 6
   else
     log "Single-worker environment detected; skipping docker stop worker2."
