@@ -1,0 +1,59 @@
+{{- if .Values.networkPolicy.enabled }}
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: {{ include "deadzone.fullname" . }}-master
+  labels:
+    {{- include "deadzone.labels" . | nindent 4 }}
+spec:
+  podSelector:
+    matchLabels:
+      app.kubernetes.io/instance: {{ .Release.Name }}
+      app.kubernetes.io/component: master
+  policyTypes: ["Ingress", "Egress"]
+  ingress:
+    - ports:
+        - protocol: TCP
+          port: {{ .Values.master.port }}
+  egress:
+    - ports:
+        - protocol: TCP
+          port: 5432
+        - protocol: TCP
+          port: 443
+        - protocol: UDP
+          port: 53
+        - protocol: TCP
+          port: 53
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: {{ include "deadzone.fullname" . }}-gameserver
+  labels:
+    {{- include "deadzone.labels" . | nindent 4 }}
+spec:
+  podSelector:
+    matchLabels:
+      app.kubernetes.io/instance: {{ .Release.Name }}
+      app.kubernetes.io/component: gameserver
+  policyTypes: ["Ingress", "Egress"]
+  ingress:
+    - ports:
+        - protocol: UDP
+          port: 7777
+        - protocol: TCP
+          port: 8088
+  egress:
+    - ports:
+        - protocol: TCP
+          port: {{ .Values.master.port }}
+        - protocol: TCP
+          port: 9357
+        - protocol: TCP
+          port: 9358
+        - protocol: UDP
+          port: 53
+        - protocol: TCP
+          port: 53
+{{- end }}

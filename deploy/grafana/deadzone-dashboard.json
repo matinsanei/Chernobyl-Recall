@@ -1,0 +1,42 @@
+{
+  "title": "S.T.A.L.K.E.R. 2: Dead Zone — Server Telemetry",
+  "uid": "deadzone-telemetry",
+  "schemaVersion": 39,
+  "version": 1,
+  "refresh": "5s",
+  "panels": [
+    {
+      "id": 1,
+      "type": "timeseries",
+      "title": "Tick Duration (p99 / avg / max us vs 16,666us 60Hz budget)",
+      "gridPos": { "x": 0, "y": 0, "w": 12, "h": 8 },
+      "targets": [
+        { "expr": "deadzone_lobby_tick_duration_microseconds_p99", "legendFormat": "p99 lobby {{lobby_id}}" },
+        { "expr": "deadzone_lobby_tick_duration_microseconds_avg", "legendFormat": "avg lobby {{lobby_id}}" },
+        { "expr": "deadzone_lobby_tick_duration_microseconds_max", "legendFormat": "max lobby {{lobby_id}}" }
+      ]
+    },
+    {
+      "id": 2,
+      "type": "timeseries",
+      "title": "Active Players & Tick Overruns",
+      "gridPos": { "x": 12, "y": 0, "w": 12, "h": 8 },
+      "targets": [
+        { "expr": "sum(deadzone_lobby_active_players)", "legendFormat": "Total Active Players" },
+        { "expr": "sum(rate(deadzone_lobby_tick_overruns_total[1m]))", "legendFormat": "Overruns/sec" }
+      ]
+    },
+    {
+      "id": 3,
+      "type": "timeseries",
+      "title": "UDP Packet Rate & Security Drops",
+      "gridPos": { "x": 0, "y": 8, "w": 24, "h": 8 },
+      "targets": [
+        { "expr": "sum(rate(deadzone_lobby_packets_in_total[1m]))", "legendFormat": "Packets In/s" },
+        { "expr": "sum(rate(deadzone_lobby_packets_out_total[1m]))", "legendFormat": "Packets Out/s" },
+        { "expr": "sum(rate(deadzone_lobby_dropped_malformed_total[1m]))", "legendFormat": "Malformed Dropped/s" },
+        { "expr": "sum(rate(deadzone_lobby_dropped_ratelimit_total[1m]))", "legendFormat": "Rate-Limited Dropped/s" }
+      ]
+    }
+  ]
+}

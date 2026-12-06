@@ -1,0 +1,62 @@
+image:
+  repository: ghcr.io/example/deadzone-server
+  tag: "0.1.0"
+  pullPolicy: IfNotPresent
+
+# Reference an existing Kubernetes Secret containing:
+#   DATABASE_URL
+#   TICKET_SIGNING_PRIVATE_KEY (Ed25519 base64 32-byte key, master only)
+#   TICKET_VERIFY_PUBLIC_KEYS  (key_id:base64_pubkey, game servers only)
+secrets:
+  existingSecret: ""
+  ticketKeyId: "k1"
+
+protocol:
+  minVersion: 1
+
+master:
+  replicas: 2
+  port: 8088
+  pdb:
+    enabled: true
+    minAvailable: 1
+  hpa:
+    enabled: false
+    minReplicas: 2
+    maxReplicas: 10
+    targetCPUUtilizationPercentage: 70
+  resources:
+    requests:
+      cpu: "250m"
+      memory: "128Mi"
+    limits:
+      cpu: "1000m"
+      memory: "512Mi"
+
+agones:
+  enabled: true
+  fleet:
+    replicas: 6
+    maxPlayersPerLobby: 300
+    tickRateHz: 60
+    shutdownGraceSecs: 10
+    # Set cpu/memory requests == limits for Kubernetes Guaranteed QoS
+    resources:
+      requests:
+        cpu: "1000m"
+        memory: "256Mi"
+      limits:
+        cpu: "1000m"
+        memory: "256Mi"
+    collisionDataPath: ""
+    # Optional Agones Counters (>=1.41) for packing N matches per pod
+    counters:
+      enabled: false
+      matchesCapacity: 4
+
+networkPolicy:
+  enabled: true
+
+serviceMonitor:
+  enabled: false
+  interval: 15s

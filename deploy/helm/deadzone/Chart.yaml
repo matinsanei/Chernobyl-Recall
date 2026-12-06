@@ -1,0 +1,6 @@
+apiVersion: v2
+name: deadzone
+description: S.T.A.L.K.E.R. 2 Dead Zone Stateless Control Plane and Ephemeral Game Server Fleet
+type: application
+version: 0.1.0
+appVersion: "0.1.0"

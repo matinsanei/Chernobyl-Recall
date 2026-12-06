@@ -1,18 +1,41 @@
-name: Chornobyl Recall CI
+name: Chornobyl Recall Unified CI
 
 on:
   push:
-    branches: [ main ]
+    branches: [main]
   pull_request:
-    branches: [ main ]
+    branches: [main]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
 
 jobs:
-  linux-gcc-ctest:
-    name: Linux GCC 20 (-Werror + CTest + 100-Bot Benchmark)
-    runs-on: ubuntu-24.04
+  secret-scan:
+    name: Secret Scan (Gitleaks)
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          fetch-depth: 0
+      - uses: gitleaks/gitleaks-action@dcedce43c6f43de0b836d1fe38946645c9c638dc # v2
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
 
+  linux-gcc-ctest:
+    name: C++20 Linux GCC (CTest + Spatial/LagComp + 100-Bot Benchmark)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
       - name: Configure CMake
         run: >
           cmake -B build
@@ -22,25 +45,23 @@ jobs:
           "-DCHORNOBYL_BUILD_MASTER_SERVER=ON"
           "-DCHORNOBYL_BUILD_LAUNCHER=ON"
           "-DCHORNOBYL_BUILD_TESTS=ON"
-
       - name: Build All Targets
         run: cmake --build build -j$(nproc)
-
       - name: Run CTest Suite (13 Suites)
         run: ctest --test-dir build --output-on-failure
-
       - name: Run Spatial BVH & LagCompensator Self-Tests
         run: ./build/bin/server/ChornobylTestBot --wall-test
-
       - name: Run 100-Player 60Hz Combat+Movement Tick Benchmark
         run: ./build/bin/server/ChornobylTestBot --benchmark-ticks 600 --bots 100
 
   linux-tsan:
-    name: Linux ThreadSanitizer (SPSC LockFreeRingBuffer)
+    name: C++20 Linux TSan (LockFreeRingBuffer)
     runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    permissions:
+      contents: read
     steps:
-      - uses: actions/checkout@v4
-
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
       - name: Configure with TSan
         run: >
           cmake -B build-tsan
@@ -51,31 +72,19 @@ jobs:
           "-DCHORNOBYL_BUILD_SERVER=OFF"
           "-DCHORNOBYL_BUILD_MASTER_SERVER=OFF"
           "-DCHORNOBYL_BUILD_LAUNCHER=OFF"
-
       - name: Build TestClientConcurrency
         run: cmake --build build-tsan --target TestClientConcurrency -j$(nproc)
-
       - name: Run 10M-Op SPSC Stress Test under TSan
         run: ./build-tsan/bin/tests/TestClientConcurrency
 
   windows-msvc:
-    name: Windows MSVC (/W4 /WX + Client-Mod DLL + CTest)
+    name: C++20 Windows MSVC (Client-Mod DLL + CTest)
     runs-on: windows-latest
+    timeout-minutes: 20
+    permissions:
+      contents: read
     steps:
-      - uses: actions/checkout@v4
-
-      - name: Report Windows toolchain
-        shell: pwsh
-        run: |
-          Get-CimInstance Win32_OperatingSystem | Select-Object -ExpandProperty Caption
-          cmake --version
-          $vswhere = "${env:ProgramFiles(x86)}\Microsoft Visual Studio\Installer\vswhere.exe"
-          if (Test-Path $vswhere) {
-            & $vswhere -latest -products * -requires Microsoft.VisualStudio.Component.VC.Tools.x86.x64 -property installationPath
-          } else {
-            Write-Error "vswhere.exe not found - this is not a Windows image with Visual Studio."
-          }
-
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
       - name: Configure CMake (MSVC x64)
         run: >
           cmake -B build
@@ -87,9 +96,155 @@ jobs:
           "-DCHORNOBYL_BUILD_LAUNCHER=ON"
           "-DCHORNOBYL_BUILD_CLIENT_MOD=ON"
           "-DCHORNOBYL_BUILD_TESTS=ON"
-
       - name: Build All Targets (Release, /W4 /WX)
-        run: cmake --build build --config Release -j
-
+        run: cmake --build build --config Release -j 2
       - name: Run CTest Suite (Release)
         run: ctest --test-dir build -C Release --output-on-failure
+
+  rust-check:
+    name: Rust Control-Plane Fmt, Clippy & Tests (SQLite + Postgres)
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: read
+    services:
+      postgres:
+        image: postgres:16-alpine
+        env:
+          POSTGRES_USER: deadzone
+          POSTGRES_PASSWORD: ci_test_password_only
+          POSTGRES_DB: deadzone_ci
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd pg_isready
+          --health-interval 10s
+          --health-timeout 5s
+          --health-retries 5
+    env:
+      DATABASE_URL: postgres://deadzone:ci_test_password_only@127.0.0.1:5432/deadzone_ci
+    defaults:
+      run:
+        working-directory: Control-Plane
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - uses: dtolnay/rust-toolchain@39008827e6b4319a349e9a42dfc90579dd25f1ca # stable
+        with:
+          components: rustfmt, clippy
+      - uses: Swatinem/rust-cache@e9d7b9f1e587218970671bac74e5511ed9506e6a # v2
+        with:
+          workspaces: Control-Plane
+      - name: Check formatting
+        run: cargo fmt --all -- --check
+      - name: Run Clippy
+        run: cargo clippy --all-targets --locked -- -D warnings
+      - name: Run unit & integration tests
+        run: cargo test --locked
+
+  rust-security:
+    name: Cargo Deny & Audit
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - uses: EmbarkStudios/cargo-deny-action@2739ab21c6af9681b483ae4fe5f3d56604407b2b # v2
+        with:
+          command: check
+          manifest-path: Control-Plane/Cargo.toml
+
+  container-lint-build-scan:
+    name: Dockerfile Lint, Build, Trivy & SBOM
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - name: Lint Dockerfile
+        uses: hadolint/hadolint-action@54c9adbab1582c2ef04b2016b760714a4bfde3cf # v3.1.0
+        with:
+          dockerfile: Control-Plane/Dockerfile
+      - uses: docker/setup-buildx-action@8d2750c68a42422c14e847fe6c8ac0403b4cbd6f # v3
+      - name: Build container image
+        uses: docker/build-push-action@10e90e3645eae34f1e60eeb005ba3a3d33f178e8 # v6
+        with:
+          context: Control-Plane
+          file: Control-Plane/Dockerfile
+          load: true
+          tags: deadzone-server:ci
+          cache-from: type=gha
+          cache-to: type=gha,mode=max
+      - name: Trivy vulnerability scan
+        run: |
+          docker run --rm \
+            -v /var/run/docker.sock:/var/run/docker.sock \
+            aquasec/trivy:0.58.1 image \
+            --exit-code 1 \
+            --ignore-unfixed \
+            --severity CRITICAL,HIGH \
+            deadzone-server:ci
+      - name: Generate SPDX SBOM
+        uses: anchore/sbom-action@55dc4ee22412511ee8c3142cbea40418e6cec693 # v0.17.8
+        with:
+          image: deadzone-server:ci
+          format: spdx-json
+          output-file: deadzone-server.spdx.json
+      - name: Upload SBOM artifact
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: sbom-spdx
+          path: deadzone-server.spdx.json
+          retention-days: 14
+
+  helm-lint:
+    name: Helm Lint & Template
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - uses: azure/setup-helm@fe7b79cd5ee1e45176fcad797de68ecaf3ca4814 # v4.2.0
+      - name: Helm lint (default, kind, k3s, prod)
+        run: |
+          helm lint deploy/helm/deadzone
+          helm lint deploy/helm/deadzone -f deploy/helm/deadzone/values-kind.yaml
+          helm lint deploy/helm/deadzone -f deploy/helm/deadzone/values-k3s-small.yaml
+          helm lint deploy/helm/deadzone -f deploy/helm/deadzone/values-prod-multinode.yaml
+          helm template deadzone deploy/helm/deadzone -f deploy/helm/deadzone/values-kind.yaml > /tmp/rendered.yaml
+
+  ci-summary:
+    name: CI Report Summary
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    if: always()
+    needs:
+      - secret-scan
+      - linux-gcc-ctest
+      - linux-tsan
+      - windows-msvc
+      - rust-check
+      - rust-security
+      - container-lint-build-scan
+      - helm-lint
+    permissions:
+      contents: read
+    steps:
+      - name: Write Job Summary
+        run: |
+          {
+            echo "## Chornobyl: Recall Unified CI Report"
+            echo ""
+            echo "| Check | Result |"
+            echo "|---|---|"
+            echo "| Secret Scan (Gitleaks) | \`${{ needs.secret-scan.result }}\` |"
+            echo "| C++20 Linux GCC + CTest | \`${{ needs.linux-gcc-ctest.result }}\` |"
+            echo "| C++20 Linux TSan | \`${{ needs.linux-tsan.result }}\` |"
+            echo "| C++20 Windows MSVC | \`${{ needs.windows-msvc.result }}\` |"
+            echo "| Rust Control-Plane (Fmt, Clippy, SQLite+Postgres) | \`${{ needs.rust-check.result }}\` |"
+            echo "| Cargo Deny & Audit | \`${{ needs.rust-security.result }}\` |"
+            echo "| Dockerfile Lint, Build, Trivy & SBOM | \`${{ needs.container-lint-build-scan.result }}\` |"
+            echo "| Helm Lint & Template | \`${{ needs.helm-lint.result }}\` |"
+          } >> "$GITHUB_STEP_SUMMARY"

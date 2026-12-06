@@ -130,3 +130,45 @@ For competitive 100-player framerates on mid-range GPUs (e.g., RTX 4060), deploy
 
 ## Contributing
 Pull requests are welcome! Please ensure all C++20 code compiles cleanly with `/W4 /WX` (MSVC) or `-Wall -Wextra -Wpedantic -Werror` (GCC/Clang) and avoids heap allocations in hot networking loops.
+
+---
+
+## Unified Control Plane & Cloud-Native Infrastructure (`Control-Plane/`)
+
+Alongside the C++20 UE4SS `Client-Mod`, `Launcher-AntiCheat`, and `Dedicated-Server`, this repository includes a **Rust Stateless Control Plane & 60 Hz UDP Lobby Engine** (`Control-Plane/`) with Kubernetes/Agones support:
+
+### 1. Community Host Quickstart (Standalone / Plain Docker)
+```bash
+# Single binary (SQLite WAL + 60 Hz UDP lobby)
+cd Control-Plane && cargo run --release --bin deadzone-server
+
+# Or plain Docker Compose (non-root distroless, read-only rootfs)
+docker compose up -d
+```
+
+### 2. Kubernetes Install (Stateless Control Plane + Agones)
+```bash
+kubectl create secret generic deadzone-secrets \
+  --from-literal=DATABASE_URL="postgres://user:pass@postgres:5432/deadzone" \
+  --from-literal=TICKET_SIGNING_PRIVATE_KEY="<base64-ed25519-private-32B>" \
+  --from-literal=TICKET_VERIFY_PUBLIC_KEYS="k1:<base64-ed25519-public-32B>"
+
+helm install deadzone deploy/helm/deadzone \
+  -f deploy/helm/deadzone/values-prod-multinode.yaml \
+  --set secrets.existingSecret=deadzone-secrets
+```
+- **Rollback**: `helm rollback deadzone <revision>`
+- **Protocol Kill Switch**: bump `MIN_PROTOCOL_VERSION` (`protocol.minVersion`) to return `426 UPDATE_REQUIRED` / `PKT_UPDATE_REQUIRED` to outdated clients.
+
+### 3. Local Chaos Suite (`kind` + Agones)
+```bash
+kind create cluster --config deploy/k8s/kind-config.yaml
+docker build -t deadzone-server:ci ./Control-Plane && kind load docker-image deadzone-server:ci
+helm repo add agones https://agones.dev/chart/stable && helm install agones agones/agones -n agones-system --create-namespace --wait
+./scripts/chaos_suite.sh
+```
+
+### 4. Unified Architecture & UDP Threat Model
+- **Control Plane (`Control-Plane/`)**: Stateless HTTP/WS (`>=2` replicas), PostgreSQL (`FOR UPDATE SKIP LOCKED`) + SQLite storage trait, idempotent `/api/matches/result`, Ed25519 signed allocation tickets, `/healthz`, `/readyz`, `/metrics` (Prometheus + `deploy/grafana/deadzone-dashboard.json`).
+- **UDP Hardening**: Stateless `PKT_CHALLENGE` HMAC cookie (anti-amplification), Ed25519 ticket verification (game servers hold only public keys), per-`SocketAddr` rate limiting (`250 pkt/s`), exact length & `is_finite()` checks, and `cargo-fuzz` target (`Control-Plane/fuzz/`).
+- **Volumetric DDoS**: Application rate-limiting and `NetworkPolicy` cannot stop NIC-saturating UDP floods; production deployments require provider-level Anycast/scrubbing mitigation.
