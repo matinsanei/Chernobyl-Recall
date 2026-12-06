@@ -15,7 +15,7 @@ tokio-postgres = { version = "0.7", features = ["with-chrono-0_4"] }
 async-trait = "0.1"
 ed25519-dalek = { version = "2.1", features = ["rand_core"] }
 hmac = "0.12"
-sha2 = "0.10"
+sha2 = "0.11"
 base64 = "0.22"
 chrono = { version = "0.4", features = ["serde"] }
 uuid = { version = "1.8", features = ["v4", "serde"] }
