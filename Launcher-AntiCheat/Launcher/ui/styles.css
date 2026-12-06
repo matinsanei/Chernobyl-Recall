@@ -566,3 +566,75 @@
 .max-h-96 {
   max-height: 24rem;
 }
+
+/* Tactical Keycap Badges */
+.keycap {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  padding: 2px 7px;
+  background: rgba(255, 255, 255, 0.06);
+  border: 1px solid rgba(255, 255, 255, 0.18);
+  border-radius: 2px;
+  font-family: 'Space Grotesk', monospace;
+  font-size: 0.7rem;
+  font-weight: 600;
+  letter-spacing: 0.06em;
+  color: #f4f4f6;
+}
+
+/* Tactical Toggle Switch (replaces default browser blue checkbox) */
+.form-toggle {
+  -webkit-appearance: none;
+  appearance: none;
+  width: 34px;
+  height: 18px;
+  background: rgba(24, 24, 32, 0.95);
+  border: 1px solid rgba(255, 255, 255, 0.18);
+  border-radius: 999px;
+  position: relative;
+  cursor: pointer;
+  transition: background 0.18s ease, border-color 0.18s ease, box-shadow 0.18s ease;
+  outline: none;
+}
+
+.form-toggle::after {
+  content: "";
+  position: absolute;
+  top: 2px;
+  left: 2px;
+  width: 12px;
+  height: 12px;
+  border-radius: 50%;
+  background: #a1a1aa;
+  transition: transform 0.18s ease, background 0.18s ease;
+}
+
+.form-toggle:checked {
+  background: #7303f7;
+  border-color: #a855f7;
+  box-shadow: 0 0 10px rgba(115, 3, 247, 0.45);
+}
+
+.form-toggle:checked::after {
+  transform: translateX(16px);
+  background: #ffffff;
+}
+
+/* Checklist Row Polish */
+.checklist-row {
+  background: rgba(9, 9, 13, 0.78);
+  border-left: 2px solid #7303f7;
+  border-top: 1px solid rgba(255, 255, 255, 0.05);
+  border-right: 1px solid rgba(255, 255, 255, 0.05);
+  border-bottom: 1px solid rgba(255, 255, 255, 0.05);
+  backdrop-filter: blur(8px);
+  transition: border-color 0.18s ease, background 0.18s ease;
+}
+
+.checklist-row:hover {
+  background: rgba(18, 16, 28, 0.88);
+  border-top-color: rgba(168, 85, 247, 0.25);
+  border-right-color: rgba(168, 85, 247, 0.25);
+  border-bottom-color: rgba(168, 85, 247, 0.25);
+}
