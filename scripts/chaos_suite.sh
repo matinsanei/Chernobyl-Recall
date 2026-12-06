@@ -18,9 +18,9 @@ log() { echo "[CHAOS $(date -u +%H:%M:%S)] $*"; }
 collect_artifacts() {
   kubectl get events -n "$NAMESPACE" --sort-by='.lastTimestamp' > "$REPORT_DIR/k8s-events.txt" 2>&1 || true
   kubectl get pods -n "$NAMESPACE" -o wide > "$REPORT_DIR/k8s-pods.txt" 2>&1 || true
-  kubectl describe pods -n "$NAMESPACE" -l app.kubernetes.io/component=gameserver > "$REPORT_DIR/gameserver-describe.txt" 2>&1 || true
+  kubectl describe pods -n "$NAMESPACE" -l agones.dev/fleet > "$REPORT_DIR/gameserver-describe.txt" 2>&1 || true
   kubectl get fleet,gameservers -n "$NAMESPACE" -o wide > "$REPORT_DIR/agones.txt" 2>&1 || true
-  for p in $(kubectl get pods -n "$NAMESPACE" -l 'app.kubernetes.io/instance' -o jsonpath='{.items[*].metadata.name}' 2>/dev/null || true); do
+  for p in $(kubectl get pods -n "$NAMESPACE" -l agones.dev/fleet -o jsonpath='{.items[*].metadata.name}' 2>/dev/null || true); do
     kubectl logs -n "$NAMESPACE" "$p" --all-containers=true --tail=200 > "$REPORT_DIR/${p}.log" 2>&1 || true
   done
 }
@@ -113,7 +113,7 @@ for rep in $(seq 1 "$REPEATS"); do
   T_START=$(date +%s)
 
   # Scenario 1: Force-kill 3 random game-server pods + 1 graceful SIGTERM
-  GS_PODS=($(kubectl get pods -n "$NAMESPACE" -l app.kubernetes.io/component=gameserver -o jsonpath='{.items[*].metadata.name}'))
+  GS_PODS=($(kubectl get pods -n "$NAMESPACE" -l agones.dev/fleet -o jsonpath='{.items[*].metadata.name}'))
   KILLED_LIST=$(python3 -c "import random,sys; rng=random.Random(${SEED}); pods=sys.argv[1:]; print(' '.join(rng.sample(pods, min(3, len(pods)))))" "${GS_PODS[@]}")
   for p in $KILLED_LIST; do
     log "Force-killing gameserver pod $p (--grace-period=0 --force)"
@@ -122,7 +122,7 @@ for rep in $(seq 1 "$REPEATS"); do
   wait_for_fleet_ready 6
 
   # Graceful SIGTERM on 1 pod
-  GRACEFUL_POD=$(kubectl get pods -n "$NAMESPACE" -l app.kubernetes.io/component=gameserver -o jsonpath='{.items[0].metadata.name}')
+  GRACEFUL_POD=$(kubectl get pods -n "$NAMESPACE" -l agones.dev/fleet -o jsonpath='{.items[0].metadata.name}')
   log "Graceful SIGTERM delete on $GRACEFUL_POD"
   kubectl delete pod -n "$NAMESPACE" "$GRACEFUL_POD" --grace-period=15 >/dev/null 2>&1 || true
   wait_for_fleet_ready 6

@@ -38,7 +38,7 @@ spec:
       {{- end }}
       template:
         spec:
-          serviceAccountName: {{ include "deadzone.fullname" . }}-gameserver
+          serviceAccountName: agones-sdk
           terminationGracePeriodSeconds: 15
           securityContext:
             runAsNonRoot: true
