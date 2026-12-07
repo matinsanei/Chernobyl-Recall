@@ -174,9 +174,6 @@
 
       <!-- Center Stage -->
       <section class="h-full flex flex-col justify-end items-center pb-3.5 relative">
-        <!-- Modal Root (will be injected here) -->
-        <div id="modal-root"></div>
-
         <!-- Bottom Center Bar -->
         <div class="flex flex-col items-center gap-2.5">
           <!-- Live Matchmaking Queue Banner -->
@@ -264,6 +261,9 @@
       <div style="font-family: 'Space Grotesk', monospace;" class="tabular ml-auto">v0.1.0.60HZ // CHORNOBYL-RECALL</div>
     </footer>
   </div>
+
+  <!-- Modal Root (sibling of #app-shell so inert on #app-shell never blocks the modal!) -->
+  <div id="modal-root"></div>
 
   <!-- Modal Template -->
   <template id="modal-template">

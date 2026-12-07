@@ -1339,7 +1339,7 @@
               </div>
               <span class="badge badge-purple text-xs">${acc ? this.escapeHtml(acc.faction) : 'UNRANKED GUEST'}</span>
             </div>
-            <div class="player-bar" style="height:6px;"><div class="player-fill-low" style="width:${pct}%;background:var(--purple);"></div></div>
+            <div class="player-bar" style="width:100%;height:6px;"><div class="player-fill-low" style="width:${pct}%;background:var(--purple);"></div></div>
             <div class="flex justify-between text-xs text-stalker-muted tabular">
               <span>Current: ${myMmr} MMR</span>
               <span>Next Tier: ${nextFloor} MMR</span>
