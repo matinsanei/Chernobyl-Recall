@@ -2063,10 +2063,10 @@
           // Update active state
           document.querySelectorAll('[data-tab]').forEach(b => {
             b.dataset.active = 'false';
-            b.classList.remove('text-white', 'purple-glow');
+            b.classList.remove('purple-glow');
           });
           btn.dataset.active = 'true';
-          btn.classList.add('text-white');
+          btn.classList.add('purple-glow');
           
           switch(tab) {
             case 'deploy':

@@ -20,13 +20,23 @@
     }
     
     .nav-item-hover {
-      transition: transform 0.14s ease, color 0.14s ease;
+      color: rgba(255, 255, 255, 0.85) !important;
+      transition: transform 0.14s ease, color 0.14s ease, text-shadow 0.14s ease;
+    }
+
+    .nav-item-hover.text-nav-secondary {
+      color: #D4D4D8 !important;
+    }
+
+    .nav-item-hover[data-active="true"] {
+      color: #FFFFFF !important;
+      text-shadow: 0 0 18px rgba(115, 3, 247, 0.7);
     }
     
     @media (hover: hover) {
       .nav-item-hover:hover {
         transform: translateX(6px);
-        color: white;
+        color: #C084FC !important;
       }
 
       .win-btn:hover {
