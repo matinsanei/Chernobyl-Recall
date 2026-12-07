@@ -129,14 +129,20 @@
       const chkAc = document.getElementById('chk-session-ac');
       if (this.currentAccount) {
         const tag = this.currentAccount.clan_tag ? `[${this.currentAccount.clan_tag}] ` : '';
-        if (badge) badge.textContent = `${tag}${this.currentAccount.callsign}`;
+        if (badge) {
+          badge.textContent = `${tag}${this.currentAccount.callsign}`;
+          badge.classList.remove('hidden');
+        }
         if (btn) btn.textContent = 'LOGOUT';
         if (chkAc) {
           chkAc.textContent = '✓';
           chkAc.className = 'tabular text-[#C084FC] font-bold';
         }
       } else {
-        if (badge) badge.textContent = 'GUEST_STALKER';
+        if (badge) {
+          badge.textContent = '';
+          badge.classList.add('hidden');
+        }
         if (btn) btn.textContent = 'LOGIN / REGISTER';
         if (chkAc) {
           chkAc.textContent = 'GUEST';
@@ -275,7 +281,7 @@
     }
 
     // Modal Methods
-    openModal(title, content) {
+    openModal(title, content, { wide = false } = {}) {
       if (this.isAnimating) return;
       if (this.currentModal) this.closeModal();
 
@@ -287,11 +293,15 @@
       const template = document.getElementById('modal-template');
       const modalClone = template.content.cloneNode(true);
       const modalContainer = modalClone.querySelector('.modal-container');
+      const modalDialog = modalClone.querySelector('.modal');
       const modalTitle = modalClone.querySelector('#modal-title');
       const modalContent = modalClone.querySelector('#modal-content');
       const modalBackdrop = modalClone.querySelector('#modal-backdrop');
       const modalClose = modalClone.querySelector('#modal-close');
 
+      if (wide && modalDialog) {
+        modalDialog.classList.add('modal-wide');
+      }
       modalTitle.textContent = title;
       modalContent.innerHTML = content;
 
@@ -500,7 +510,7 @@
           </div>
         </div>`;
 
-      this.openModal('ZONE NODES // LIVE MASTER BROWSER', html);
+      this.openModal('ZONE NODES // LIVE MASTER BROWSER', html, { wide: true });
 
       // Attach event listeners after modal is open
       setTimeout(() => {
@@ -562,7 +572,7 @@
     // Settings Modal
     openSettings() {
       const html = `
-        <div class="settings-panel custom-scrollbar max-h-96 overflow-y-auto pr-2">
+        <div class="settings-panel">
           <!-- Network Configuration -->
           <div class="settings-section bg-white/[0.03] border border-white/[0.08] rounded-sm p-4 mb-4">
             <h3 class="section-title font-space-grotesk font-bold text-base text-white mb-4 pb-2 border-b border-white/10">NETWORK CONFIGURATION</h3>
@@ -757,7 +767,7 @@
       const isAuthed = Boolean(this.sessionToken);
       const disAttr = isAuthed ? '' : 'disabled';
       const html = `
-        <div class="space-y-4 custom-scrollbar max-h-96 overflow-y-auto pr-1">
+        <div class="space-y-4">
           ${fetchErr ? `<div class="text-xs text-red-400">Control-Plane offline or unreachable: ${this.escapeHtml(fetchErr)}</div>` : ''}
           <form id="clan-form" class="bg-white/[0.03] border border-white/[0.08] p-3.5 rounded-sm space-y-3" novalidate>
             <div class="flex items-center justify-between">
@@ -816,7 +826,7 @@
             </table>
           </div>
         </div>`;
-      this.openModal('CLAN MASTER // CLAN SERVERS', html);
+      this.openModal('CLAN MASTER // CLAN SERVERS', html, { wide: true });
 
       setTimeout(() => {
         document.getElementById('clan-form')?.addEventListener('submit', async (e) => {
@@ -1248,7 +1258,7 @@
       const opt = (list, selected) => list.map(v => `<option value="${this.escapeHtml(v)}" ${v === selected ? 'selected' : ''}>${this.escapeHtml(v)}</option>`).join('');
 
       const html = `
-        <div class="space-y-4 custom-scrollbar max-h-96 overflow-y-auto pr-1">
+        <div class="space-y-4">
           ${loadNote ? `<div class="text-xs text-[#C084FC] bg-white/[0.03] border border-white/[0.08] p-2.5 rounded-sm">${this.escapeHtml(loadNote)}</div>` : ''}
           <div class="flex flex-wrap gap-2">
             <span class="font-space-grotesk text-xs text-stalker-muted self-center mr-1">PRESETS:</span>
@@ -1535,7 +1545,7 @@
     // 4. Anti-Cheat Telemetry & Integrity Modal
     async openAntiCheatModal() {
       const html = `
-        <div class="space-y-4 custom-scrollbar max-h-96 overflow-y-auto pr-1">
+        <div class="space-y-4">
           <div class="bg-white/[0.03] border border-white/[0.08] p-4 rounded-sm space-y-2">
             <div class="flex items-center justify-between">
               <span class="font-space-grotesk text-xs font-bold text-white">ED25519 CLIENT INTEGRITY ATTESTATION</span>
@@ -1708,7 +1718,7 @@
         : '<div class="text-xs text-stalker-muted">No live 60Hz servers reported by Control-Plane.</div>';
 
       const html = `
-        <div class="space-y-4 custom-scrollbar max-h-96 overflow-y-auto pr-1">
+        <div class="space-y-4">
           <div class="bg-white/[0.03] border border-white/[0.08] p-3.5 rounded-sm space-y-2">
             <div class="flex justify-between items-center">
               <span class="font-space-grotesk text-xs font-bold text-white">LIVE ZONE POPULATION</span>

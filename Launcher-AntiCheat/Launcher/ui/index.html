@@ -107,19 +107,20 @@
       <!-- Brand -->
       <div class="no-drag flex items-center gap-3">
         <img src="assets/logo.png" class="brand-logo-glow" alt="Chornobyl: Recall Logo" style="height: 44px; width: auto;" />
-        <div class="inline-flex items-center border-2 border-white bg-stalker-black bg-opacity-88 px-3 gap-2">
-          <span style="font-family: 'Unbounded', sans-serif; font-weight: 900; font-size: 1.05rem; letter-spacing: 0.06em; color: var(--white);">CHORNOBYL</span>
-          <span style="font-family: 'Rogenz', 'Unbounded', sans-serif; font-weight: 400; font-size: 1.25rem; letter-spacing: 0.08em; background: var(--purple); color: var(--white); padding: 2px 9px;">RECALL</span>
+        <div class="inline-flex items-stretch border-2 border-white bg-stalker-black bg-opacity-88" style="padding: 0; gap: 0;">
+          <span style="font-family: 'Unbounded', sans-serif; font-weight: 900; font-size: 1.02rem; letter-spacing: 0.06em; color: var(--white); padding: 4px 12px; display: inline-flex; align-items: center;">CHORNOBYL</span>
+          <span style="font-family: 'Rogenz', 'Unbounded', sans-serif; font-weight: 400; font-size: 1.2rem; letter-spacing: 0.08em; background: var(--purple); color: var(--white); padding: 4px 13px; display: inline-flex; align-items: center;">RECALL</span>
         </div>
       </div>
 
       <!-- Right Section -->
       <div class="no-drag flex items-center flex-nowrap gap-2.5 whitespace-nowrap">
-        <span id="user-callsign-badge" style="font-family: 'Space Grotesk', sans-serif; font-weight: 700; font-size: 0.85rem; letter-spacing: 0.06em; color: var(--white);">GUEST_STALKER</span>
-        <button type="button" id="btn-auth-action" class="badge badge-purple cursor-pointer border-0 whitespace-nowrap" style="font-size: 0.68rem;">LOGIN / REGISTER</button>
-        <span id="game-path-badge" style="font-family: 'Space Grotesk', monospace; font-size: 0.7rem; color: var(--text-muted);" class="tabular whitespace-nowrap">GAME: SCANNING...</span>
-        <button type="button" id="ac-badge" class="badge badge-purple cursor-pointer border-0 whitespace-nowrap" aria-label="Open Anti-Cheat and File Integrity Telemetry" style="font-size: 0.68rem;">AC: INTEGRITY + SERVER</button>
-        <span class="glass badge whitespace-nowrap" style="font-size: 0.68rem; color: var(--white);">60HZ // 24MS</span>
+        <span id="user-callsign-badge" class="hidden" style="font-family: 'Space Grotesk', sans-serif; font-weight: 700; font-size: 0.85rem; letter-spacing: 0.06em; color: var(--white);"></span>
+        <button type="button" id="ac-badge" class="ac-status-pill cursor-pointer whitespace-nowrap" aria-label="Open Anti-Cheat and File Integrity Telemetry">
+          <span class="ac-dot" aria-hidden="true"></span>
+          <span>AC PROTECTED</span>
+        </button>
+        <button type="button" id="btn-auth-action" class="btn-auth-tactical cursor-pointer whitespace-nowrap">LOGIN / REGISTER</button>
 
         <!-- Window Controls -->
         <div class="flex gap-1 ml-1 shrink-0">
@@ -263,11 +264,11 @@
     <div class="modal-container" role="dialog" aria-modal="true" aria-labelledby="modal-title">
       <div class="modal-backdrop" id="modal-backdrop"></div>
       <div class="modal modal-enter">
-        <div class="flex justify-between items-center mb-5 pb-3 border-b border-white/10">
-          <h2 id="modal-title" class="whitespace-nowrap truncate" style="font-family: 'Solide Mirage', 'Unbounded', sans-serif; font-weight: 700; font-size: 1.2rem; color: var(--white); letter-spacing: 0.05em; margin: 0;"></h2>
+        <div class="modal-header">
+          <h2 id="modal-title" class="whitespace-nowrap truncate" style="font-family: 'Solide Mirage', 'Unbounded', sans-serif; font-weight: 700; font-size: 1.05rem; color: var(--white); letter-spacing: 0.06em; margin: 0;"></h2>
           <button type="button" id="modal-close" class="btn-icon" aria-label="Close modal">✕</button>
         </div>
-        <div class="modal-content" id="modal-content"></div>
+        <div class="modal-content custom-scrollbar" id="modal-content"></div>
       </div>
     </div>
   </template>
