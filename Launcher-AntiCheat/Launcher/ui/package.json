@@ -4,18 +4,25 @@
   "description": "Chornobyl: Recall Game Launcher",
   "main": "main.js",
   "scripts": {
-    "start": "electron .",
+    "dev:ui": "vite",
+    "build:ui": "vite build",
+    "start": "npm run build:ui && electron .",
     "dev": "NODE_ENV=development electron .",
-    "build": "electron-builder",
-    "build:win": "electron-builder --win",
-    "build:linux": "electron-builder --linux",
-    "build:mac": "electron-builder --mac"
+    "build": "npm run build:ui && electron-builder",
+    "build:win": "npm run build:ui && electron-builder --win",
+    "build:linux": "npm run build:ui && electron-builder --linux",
+    "build:mac": "npm run build:ui && electron-builder --mac"
   },
   "author": "Chornobyl: Recall Team",
   "license": "GPL-3.0",
   "devDependencies": {
+    "@vitejs/plugin-react": "^6.3.1",
+    "autoprefixer": "^10.7.1",
     "electron": "^28.0.0",
-    "electron-builder": "^24.6.4"
+    "electron-builder": "^24.6.4",
+    "postcss": "^8.5.34",
+    "tailwindcss": "^3.4.19",
+    "vite": "^8.4.1"
   },
   "build": {
     "appId": "com.chornobylrecall.launcher",
@@ -24,12 +31,13 @@
       "output": "dist"
     },
     "files": [
-      "**/*",
-      "!node_modules/**/*",
-      "!dist/**/*",
-      "!*.md",
-      "!test.html",
-      "!*.config.js"
+      "main.js",
+      "preload.js",
+      "main.html",
+      "splash.html",
+      "about.html",
+      "assets/**/*",
+      "dist-ui/**/*"
     ],
     "win": {
       "target": [
@@ -56,5 +64,10 @@
       "createDesktopShortcut": true,
       "createStartMenuShortcut": true
     }
+  },
+  "dependencies": {
+    "@carbon/icons-react": "^11.93.0",
+    "react": "^19.3.1",
+    "react-dom": "^19.3.1"
   }
 }
