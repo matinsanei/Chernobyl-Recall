@@ -1204,7 +1204,7 @@
         anomaly_detector: 'Bear Detector',
         optic: 'Holographic Sight',
         muzzle: 'PBS-4 Suppressor',
-        magazine: '30-Round Standard',
+        magazine: '30-Rd Standard',
       };
       let loadNote = '';
 
@@ -1214,10 +1214,10 @@
           return {
             optic: obj.optic || 'Holographic Sight',
             muzzle: obj.muzzle || 'PBS-4 Suppressor',
-            magazine: obj.magazine || '30-Round Standard',
+            magazine: obj.magazine || '30-Rd Standard',
           };
         } catch {
-          return { optic: 'Holographic Sight', muzzle: 'PBS-4 Suppressor', magazine: '30-Round Standard' };
+          return { optic: 'Holographic Sight', muzzle: 'PBS-4 Suppressor', magazine: '30-Rd Standard' };
         }
       };
 
@@ -1250,9 +1250,9 @@
       }
 
       const presets = {
-        assault: { primary_weapon: 'AK-74M Tactical', secondary_weapon: 'Makarov PM', armor_suit: 'Sunrise Suit', anomaly_detector: 'Bear Detector', optic: 'Kobra Red Dot', muzzle: 'PBS-4 Suppressor', magazine: '60-Round Dual Drum' },
-        recon: { primary_weapon: 'VSS Vintorez', secondary_weapon: 'Makarov PM', armor_suit: 'SEVA Suit', anomaly_detector: 'Veles Detector', optic: 'PSO-1 4x Scope', muzzle: 'Tactical Suppressor', magazine: '30-Round Standard' },
-        sniper: { primary_weapon: 'SVD-M', secondary_weapon: 'Makarov PM', armor_suit: 'Exoskeleton', anomaly_detector: 'Echo Detector', optic: 'PSO-1 4x Scope', muzzle: 'Compensator', magazine: 'Extended AP Mag' },
+        assault: { primary_weapon: 'AK-74M Tactical', secondary_weapon: 'Makarov PM', armor_suit: 'Sunrise Suit', anomaly_detector: 'Bear Detector', optic: 'Kobra Red Dot', muzzle: 'PBS-4 Suppressor', magazine: '60-Rd Dual Drum' },
+        recon: { primary_weapon: 'VSS Vintorez', secondary_weapon: 'Makarov PM', armor_suit: 'SEVA Suit', anomaly_detector: 'Veles Detector', optic: 'PSO-1 4x Scope', muzzle: 'Tactical Suppressor', magazine: '30-Rd Standard' },
+        sniper: { primary_weapon: 'SVD-M', secondary_weapon: 'Makarov PM', armor_suit: 'Exoskeleton', anomaly_detector: 'Echo Detector', optic: 'PSO-1 4x Scope', muzzle: 'Compensator', magazine: '45-Rd Extended AP' },
       };
 
       const opt = (list, selected) => list.map(v => `<option value="${this.escapeHtml(v)}" ${v === selected ? 'selected' : ''}>${this.escapeHtml(v)}</option>`).join('');
@@ -1260,11 +1260,13 @@
       const html = `
         <div class="space-y-4">
           ${loadNote ? `<div class="text-xs text-[#C084FC] bg-white/[0.03] border border-white/[0.08] p-2.5 rounded-sm">${this.escapeHtml(loadNote)}</div>` : ''}
-          <div class="flex flex-wrap gap-2">
-            <span class="font-space-grotesk text-xs text-stalker-muted self-center mr-1">PRESETS:</span>
-            <button type="button" class="btn-outline btn-small text-xs preset-btn" data-preset="assault">ASSAULT // AK-74M</button>
-            <button type="button" class="btn-outline btn-small text-xs preset-btn" data-preset="recon">RECON // VSS VINTOREZ</button>
-            <button type="button" class="btn-outline btn-small text-xs preset-btn" data-preset="sniper">HEAVY // SVD-M + EXO</button>
+          <div>
+            <div class="font-space-grotesk text-xs text-stalker-muted mb-1.5">TACTICAL PRESETS</div>
+            <div class="grid grid-cols-3 gap-2">
+              <button type="button" class="btn-outline btn-small text-xs preset-btn" data-preset="assault">ASSAULT (AK-74M)</button>
+              <button type="button" class="btn-outline btn-small text-xs preset-btn" data-preset="recon">RECON (VSS)</button>
+              <button type="button" class="btn-outline btn-small text-xs preset-btn" data-preset="sniper">HEAVY (SVD-M)</button>
+            </div>
           </div>
 
           <div class="grid grid-cols-2 gap-4">
@@ -1297,7 +1299,7 @@
             </div>
             <div>
               <label for="lo-magazine" class="block font-space-grotesk text-xs text-stalker-muted mb-1">MAGAZINE</label>
-              <select id="lo-magazine" class="form-select text-xs">${opt(['30-Round Standard', '60-Round Dual Drum', 'Extended AP Mag'], current.magazine)}</select>
+              <select id="lo-magazine" class="form-select text-xs">${opt(['30-Rd Standard', '60-Rd Dual Drum', '45-Rd Extended AP'], current.magazine)}</select>
             </div>
           </div>
 

@@ -650,8 +650,9 @@ select:disabled {
   color: white;
   font-family: 'Dinish', sans-serif;
   font-size: 0.875rem;
-  padding: 8px 12px;
-  padding-right: 32px;
+  padding: 8px 30px 8px 10px;
+  text-overflow: ellipsis;
+  overflow: hidden;
   border-radius: 1px;
   appearance: none;
   background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='12' viewBox='0 0 12 12' fill='none'%3E%3Cpath d='M2 4L6 8L10 4' stroke='%23FFFFFF' stroke-width='1.5' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E");
