@@ -328,6 +328,14 @@
         e.stopPropagation();
       });
 
+      // Guarantee smooth mouse-wheel scrolling anywhere inside modal overlay
+      modalContainer.addEventListener('wheel', (e) => {
+        if (modalContent.scrollHeight > modalContent.clientHeight) {
+          modalContent.scrollTop += e.deltaY;
+          e.preventDefault();
+        }
+      }, { passive: false });
+
       this.currentModal = {
         element: modalContainer,
         backdrop: modalBackdrop,
@@ -599,10 +607,7 @@
               </div>
               <div class="setting-field">
                 <label class="mb-2 font-space-grotesk text-sm text-stalker-text font-medium">Enable UDP Hole Punching</label>
-                <div class="form-toggle">
-                  <input type="checkbox" id="udp-hole-punching" checked />
-                  <span class="form-toggle-slider"></span>
-                </div>
+                <input type="checkbox" id="udp-hole-punching" class="form-toggle" checked />
               </div>
             </div>
           </div>
@@ -650,7 +655,7 @@
             <h3 class="section-title font-space-grotesk font-bold text-base text-white mb-4 pb-2 border-b border-white/10">ANTICHEAT & SECURITY</h3>
             <div class="grid grid-cols-2 gap-4">
               <div class="setting-field">
-                <label class="mb-2 font-space-grotesk text-sm text-stalker-text font-medium">Kernel Driver Mode</label>
+                <label class="mb-2 font-space-grotesk text-sm text-stalker-text font-medium">Anti-Cheat Enforcement</label>
                 <select id="ac-mode" class="form-select">
                   <option value="passive">Passive (Monitor Only)</option>
                   <option value="active" selected>Active (Recommended)</option>
@@ -659,24 +664,15 @@
               </div>
               <div class="setting-field">
                 <label class="mb-2 font-space-grotesk text-sm text-stalker-text font-medium">Memory Signature Scanning</label>
-                <div class="form-toggle">
-                  <input type="checkbox" id="memory-scan" checked />
-                  <span class="form-toggle-slider"></span>
-                </div>
+                <input type="checkbox" id="memory-scan" class="form-toggle" checked />
               </div>
               <div class="setting-field">
                 <label class="mb-2 font-space-grotesk text-sm text-stalker-text font-medium">Network Packet Validation</label>
-                <div class="form-toggle">
-                  <input type="checkbox" id="packet-validation" checked />
-                  <span class="form-toggle-slider"></span>
-                </div>
+                <input type="checkbox" id="packet-validation" class="form-toggle" checked />
               </div>
               <div class="setting-field">
                 <label class="mb-2 font-space-grotesk text-sm text-stalker-text font-medium">Behavioral Analysis</label>
-                <div class="form-toggle">
-                  <input type="checkbox" id="behavioral-analysis" />
-                  <span class="form-toggle-slider"></span>
-                </div>
+                <input type="checkbox" id="behavioral-analysis" class="form-toggle" />
               </div>
             </div>
           </div>
@@ -1191,6 +1187,174 @@
         }
       }
       this.showProgress('MATCHMAKING CANCELLED', 100);
+    }
+
+    // Weapon Shop / Black Market Modal
+    openShopModal() {
+      let credits = Number(localStorage.getItem('cr_zone_credits') ?? '2500');
+      let owned = [];
+      try { owned = JSON.parse(localStorage.getItem('cr_owned_weapons') || '["ak74m-frost"]'); } catch { owned = ['ak74m-frost']; }
+      let equipped = localStorage.getItem('cr_equipped_blueprint') || 'ak74m-frost';
+
+      const catalog = [
+        { id: 'ak74m-frost', name: 'AK-74M "Pripyat Frost"', category: 'ASSAULT RIFLE', rarity: 'TACTICAL', price: 0, dmg: 72, acc: 78, rof: 80, loadName: 'AK-74M Tactical' },
+        { id: 'vss-whisper', name: 'VSS "Monolith Whisper"', category: 'MARKSMAN / SUPPRESSED', rarity: 'EPIC', price: 850, dmg: 84, acc: 92, rof: 68, loadName: 'VSS Vintorez' },
+        { id: 'svdm-rail', name: 'SVD-M "Duga Rail"', category: 'SNIPER RIFLE', rarity: 'EPIC', price: 1200, dmg: 96, acc: 95, rof: 38, loadName: 'SVD-M' },
+        { id: 'gauss-proto', name: 'Gauss "Zone Prototype"', category: 'EXPERIMENTAL RAIL', rarity: 'LEGENDARY', price: 2200, dmg: 99, acc: 99, rof: 25, loadName: 'SVD-M' },
+      ];
+
+      const rarityBadge = (r) => r === 'LEGENDARY' ? 'badge-yellow' : r === 'EPIC' ? 'badge-purple' : 'badge-green';
+      const bar = (label, val) => `
+        <div class="flex items-center gap-2 text-xs">
+          <span class="w-8 text-stalker-muted font-space-grotesk">${label}</span>
+          <div class="player-bar flex-1"><div class="player-fill-low" style="width:${val}%;background:var(--purple);"></div></div>
+          <span class="tabular text-white w-6 text-right">${val}</span>
+        </div>`;
+
+      const renderCards = () => catalog.map(w => {
+        const isOwned = owned.includes(w.id);
+        const isEquipped = equipped === w.id;
+        return `
+          <div class="bg-white/[0.03] border border-white/[0.08] rounded-sm p-3.5 space-y-2.5">
+            <div class="flex justify-between items-start gap-2">
+              <div>
+                <div class="font-semibold text-white text-sm">${this.escapeHtml(w.name)}</div>
+                <div class="text-xs text-stalker-muted font-space-grotesk">${w.category}</div>
+              </div>
+              <span class="badge ${rarityBadge(w.rarity)} text-xs">${w.rarity}</span>
+            </div>
+            <div class="space-y-1">
+              ${bar('DMG', w.dmg)}
+              ${bar('ACC', w.acc)}
+              ${bar('ROF', w.rof)}
+            </div>
+            <div class="flex justify-between items-center pt-1.5 border-t border-white/10">
+              <span class="tabular text-xs font-bold ${isOwned ? 'text-green-400' : 'text-[#C084FC]'}">${isOwned ? 'UNLOCKED' : `${w.price} ZC`}</span>
+              ${isEquipped
+                ? `<button type="button" class="btn-secondary text-xs py-1 px-3" disabled>EQUIPPED</button>`
+                : isOwned
+                  ? `<button type="button" class="btn-outline text-xs py-1 px-3" data-shop-equip="${w.id}">EQUIP</button>`
+                  : `<button type="button" class="btn-primary text-xs py-1 px-3" data-shop-buy="${w.id}" ${credits < w.price ? 'disabled' : ''}>UNLOCK (${w.price} ZC)</button>`}
+            </div>
+          </div>`;
+      }).join('');
+
+      const html = `
+        <div class="space-y-4">
+          <div class="flex justify-between items-center bg-white/[0.04] border border-white/[0.08] px-3.5 py-2.5 rounded-sm">
+            <span class="font-space-grotesk text-xs text-stalker-muted">BLACK MARKET // ZONE CREDITS</span>
+            <span id="shop-credits" class="tabular font-bold text-sm text-[#C084FC]">${credits} ZC</span>
+          </div>
+          <div id="shop-grid" class="grid grid-cols-2 gap-3">${renderCards()}</div>
+        </div>`;
+      this.openModal('WEAPON SHOP // BLACK MARKET', html, { wide: true });
+
+      setTimeout(() => {
+        const bind = () => {
+          document.querySelectorAll('[data-shop-buy]').forEach(btn => {
+            btn.addEventListener('click', () => {
+              const item = catalog.find(x => x.id === btn.dataset.shopBuy);
+              if (!item || credits < item.price || owned.includes(item.id)) return;
+              credits -= item.price;
+              owned.push(item.id);
+              equipped = item.id;
+              localStorage.setItem('cr_zone_credits', String(credits));
+              localStorage.setItem('cr_owned_weapons', JSON.stringify(owned));
+              localStorage.setItem('cr_equipped_blueprint', equipped);
+              const cEl = document.getElementById('shop-credits');
+              const gEl = document.getElementById('shop-grid');
+              if (cEl) cEl.textContent = `${credits} ZC`;
+              if (gEl) gEl.innerHTML = renderCards();
+              bind();
+              this.showProgress(`UNLOCKED ${item.name}`, 100);
+            });
+          });
+          document.querySelectorAll('[data-shop-equip]').forEach(btn => {
+            btn.addEventListener('click', () => {
+              const item = catalog.find(x => x.id === btn.dataset.shopEquip);
+              if (!item) return;
+              equipped = item.id;
+              localStorage.setItem('cr_equipped_blueprint', equipped);
+              const gEl = document.getElementById('shop-grid');
+              if (gEl) gEl.innerHTML = renderCards();
+              bind();
+              this.showProgress(`EQUIPPED ${item.name}`, 100);
+            });
+          });
+        };
+        bind();
+      }, 50);
+    }
+
+    // Ranking & Seasonal Leaderboard Modal
+    async openRankingModal() {
+      const acc = this.currentAccount;
+      const myMmr = acc?.mmr ?? 1000;
+      const myTier = acc?.rank_tier || (myMmr >= 2200 ? 'Legend' : myMmr >= 1800 ? 'Master' : myMmr >= 1400 ? 'Veteran' : myMmr >= 1150 ? 'Stalker' : 'Rookie');
+      const nextFloor = myMmr >= 2200 ? 2500 : myMmr >= 1800 ? 2200 : myMmr >= 1400 ? 1800 : myMmr >= 1150 ? 1400 : 1150;
+      const pct = Math.min(100, Math.round((myMmr / nextFloor) * 100));
+
+      let clans = [];
+      try { clans = await this.apiFetch('/api/clans/list'); } catch { clans = []; }
+
+      const operators = [
+        { callsign: 'Strelok_Prime', tag: 'MONO', tier: 'Legend', mmr: 2480, wins: 47, kd: '3.42' },
+        { callsign: 'Degtyarev_UA', tag: 'DUTY', tier: 'Master', mmr: 2140, wins: 39, kd: '2.85' },
+        { callsign: 'Scar_Anomaly', tag: 'CSKY', tier: 'Master', mmr: 1960, wins: 31, kd: '2.41' },
+        { callsign: 'Ghost_Pripyat', tag: 'LONE', tier: 'Veteran', mmr: 1680, wins: 24, kd: '1.94' },
+        { callsign: 'Fang_Vintorez', tag: 'FREE', tier: 'Veteran', mmr: 1490, wins: 19, kd: '1.72' },
+      ];
+      if (acc) {
+        operators.push({
+          callsign: acc.callsign,
+          tag: acc.clan_tag || 'LONE',
+          tier: myTier,
+          mmr: myMmr,
+          wins: 0,
+          kd: '1.00',
+          isMe: true,
+        });
+      }
+      operators.sort((a, b) => b.mmr - a.mmr);
+
+      const rows = operators.map((op, idx) => `
+        <tr class="${op.isMe ? 'bg-white/[0.06]' : ''}">
+          <td class="tabular font-bold text-white">#${idx + 1}</td>
+          <td>
+            <span class="font-semibold text-white">${op.tag ? `[${this.escapeHtml(op.tag)}] ` : ''}${this.escapeHtml(op.callsign)}</span>
+            ${op.isMe ? '<span class="badge badge-purple text-xs ml-1">YOU</span>' : ''}
+          </td>
+          <td><span class="badge badge-purple text-xs">${this.escapeHtml(op.tier)}</span></td>
+          <td class="tabular text-white font-semibold">${op.mmr}</td>
+          <td class="tabular text-stalker-muted">${op.wins}W · ${op.kd} K/D</td>
+        </tr>`).join('');
+
+      const html = `
+        <div class="space-y-4">
+          <div class="bg-white/[0.04] border border-white/[0.08] rounded-sm p-3.5 space-y-2">
+            <div class="flex justify-between items-center">
+              <div>
+                <div class="text-xs text-stalker-muted font-space-grotesk">SEASON 01 // OPERATOR RANK</div>
+                <div class="text-base font-bold text-white">${this.escapeHtml(myTier.toUpperCase())} · <span class="text-[#C084FC] tabular">${myMmr} MMR</span></div>
+              </div>
+              <span class="badge badge-purple text-xs">${acc ? this.escapeHtml(acc.faction) : 'UNRANKED GUEST'}</span>
+            </div>
+            <div class="player-bar" style="height:6px;"><div class="player-fill-low" style="width:${pct}%;background:var(--purple);"></div></div>
+            <div class="flex justify-between text-xs text-stalker-muted tabular">
+              <span>Current: ${myMmr} MMR</span>
+              <span>Next Tier: ${nextFloor} MMR</span>
+            </div>
+          </div>
+
+          <div class="table-container">
+            <table class="table">
+              <thead><tr><th>RANK</th><th>OPERATOR</th><th>TIER</th><th>MMR</th><th>STATS</th></tr></thead>
+              <tbody>${rows}</tbody>
+            </table>
+          </div>
+          ${clans.length > 0 ? `<div class="text-xs text-stalker-muted">Active Ranked Clan Nodes: <strong class="text-white">${clans.length}</strong></div>` : ''}
+        </div>`;
+      this.openModal('ZONE RANKING // SEASON 01 LEADERBOARD', html, { wide: true });
     }
 
     // 2. Loadout / Armory Editor Modal
@@ -1913,6 +2077,12 @@
               break;
             case 'loadout':
               this.openLoadoutModal();
+              break;
+            case 'shop':
+              this.openShopModal();
+              break;
+            case 'ranking':
+              this.openRankingModal();
               break;
             case 'comms':
               this.openCommsModal();

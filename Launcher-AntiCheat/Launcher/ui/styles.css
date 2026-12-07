@@ -550,10 +550,16 @@ select:disabled {
 
 .modal-content {
   padding: 18px;
+  max-height: calc(100vh - 160px);
   overflow-y: auto;
   flex: 1 1 auto;
   min-height: 0;
   overscroll-behavior: contain;
+  outline: none;
+}
+
+input[type="range"] {
+  accent-color: #7303f7;
 }
 
 .modal::before {
