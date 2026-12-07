@@ -3,34 +3,7 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>CHERNOBYL: RECALL</title>
-  <link rel="preconnect" href="https://fonts.googleapis.com" />
-  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
-  <link href="https://fonts.googleapis.com/css2?family=Space+Grotesk:wght@400;500;600;700&family=Unbounded:wght@700;900&display=swap" rel="stylesheet" />
-  <link rel="stylesheet" href="https://cdn.jsdelivr.net/gh/velvetyne/Commune-Nuit-Debout@master/fonts/webfonts/Solide_Mirage-Etroit_web.css" />
-  <link rel="stylesheet" href="https://cdn.jsdelivr.net/gh/playbeing/dinish@main/webfonts/dinish.css" />
-  <script src="https://cdn.tailwindcss.com"></script>
-  <script>
-    tailwind.config = {
-      theme: {
-        extend: {
-          colors: {
-            'stalker-black': '#09090D',
-            'stalker-purple': '#7303F7',
-            'stalker-text': '#F4F4F6',
-            'stalker-muted': '#A1A1AA'
-          },
-          fontFamily: {
-            dinish: ['Dinish', 'Space Grotesk', 'sans-serif'],
-            unbounded: ['Unbounded', 'sans-serif'],
-            'space-grotesk': ['Space Grotesk', 'sans-serif'],
-            rogenz: ['Rogenz', 'Unbounded', 'sans-serif'],
-            'solide-mirage': ['Solide Mirage', 'Unbounded', 'sans-serif']
-          }
-        }
-      }
-    };
-  </script>
+  <title>CHORNOBYL: RECALL</title>
   <link rel="stylesheet" href="styles.css" />
   <style>
     /* Additional inline styles */
@@ -85,7 +58,7 @@
       position: absolute;
       inset: 0;
       background:
-        linear-gradient(90deg, rgba(9, 9, 13, 0.86) 0%, rgba(9, 9, 13, 0.25) 45%, rgba(9, 9, 13, 0.78) 100%),
+        linear-gradient(90deg, rgba(9, 9, 13, 0.94) 0%, rgba(9, 9, 13, 0.72) 26%, rgba(9, 9, 13, 0.22) 52%, rgba(9, 9, 13, 0.78) 100%),
         linear-gradient(180deg, rgba(9, 9, 13, 0.50) 0%, rgba(9, 9, 13, 0.12) 50%, rgba(9, 9, 13, 0.88) 100%);
     }
     
@@ -135,31 +108,24 @@
       <div class="no-drag flex items-center gap-3">
         <img src="assets/logo.png" class="brand-logo-glow" alt="Chornobyl: Recall Logo" style="height: 44px; width: auto;" />
         <div class="inline-flex items-center border-2 border-white bg-stalker-black bg-opacity-88 px-3 gap-2">
-          <span style="font-family: 'Unbounded', sans-serif; font-weight: 900; font-size: 1.05rem; letter-spacing: 0.06em; color: var(--white);">CHERNOBYL</span>
+          <span style="font-family: 'Unbounded', sans-serif; font-weight: 900; font-size: 1.05rem; letter-spacing: 0.06em; color: var(--white);">CHORNOBYL</span>
           <span style="font-family: 'Rogenz', 'Unbounded', sans-serif; font-weight: 400; font-size: 1.25rem; letter-spacing: 0.08em; background: var(--purple); color: var(--white); padding: 2px 9px;">RECALL</span>
         </div>
       </div>
 
       <!-- Right Section -->
-      <div class="no-drag flex items-start gap-4.5">
-        <!-- Profile & Telemetry -->
-        <div class="flex flex-col items-end gap-1.5">
-          <div class="flex items-center gap-3.5">
-            <span id="user-callsign-badge" style="font-family: 'Space Grotesk', sans-serif; font-weight: 700; font-size: 0.9rem; letter-spacing: 0.06em; color: var(--white);">GUEST_STALKER</span>
-            <button id="btn-auth-action" class="badge badge-purple cursor-pointer border-0" style="font-size: 0.68rem;">LOGIN / REGISTER</button>
-            <span id="game-path-badge" style="font-family: 'Space Grotesk', monospace; font-size: 0.72rem; color: var(--text-muted);" class="tabular">GAME: SCANNING...</span>
-          </div>
-          <div class="flex gap-2">
-            <button type="button" id="ac-badge" class="badge badge-purple cursor-pointer border-0" aria-label="Open Anti-Cheat and File Integrity Telemetry" style="font-size: 0.7rem;">AC: INTEGRITY + SERVER</button>
-            <span class="glass badge" style="font-size: 0.7rem; color: var(--white);">60HZ // 24MS</span>
-          </div>
-        </div>
+      <div class="no-drag flex items-center flex-nowrap gap-2.5 whitespace-nowrap">
+        <span id="user-callsign-badge" style="font-family: 'Space Grotesk', sans-serif; font-weight: 700; font-size: 0.85rem; letter-spacing: 0.06em; color: var(--white);">GUEST_STALKER</span>
+        <button type="button" id="btn-auth-action" class="badge badge-purple cursor-pointer border-0 whitespace-nowrap" style="font-size: 0.68rem;">LOGIN / REGISTER</button>
+        <span id="game-path-badge" style="font-family: 'Space Grotesk', monospace; font-size: 0.7rem; color: var(--text-muted);" class="tabular whitespace-nowrap">GAME: SCANNING...</span>
+        <button type="button" id="ac-badge" class="badge badge-purple cursor-pointer border-0 whitespace-nowrap" aria-label="Open Anti-Cheat and File Integrity Telemetry" style="font-size: 0.68rem;">AC: INTEGRITY + SERVER</button>
+        <span class="glass badge whitespace-nowrap" style="font-size: 0.68rem; color: var(--white);">60HZ // 24MS</span>
 
         <!-- Window Controls -->
-        <div class="flex gap-1">
-          <button id="btn-win-min" class="win-btn" title="Minimize" aria-label="Minimize">─</button>
-          <button id="btn-win-max" class="win-btn" title="Maximize" aria-label="Maximize">□</button>
-          <button id="btn-win-close" class="win-btn win-close" title="Close" aria-label="Close">✕</button>
+        <div class="flex gap-1 ml-1 shrink-0">
+          <button type="button" id="btn-win-min" class="win-btn" title="Minimize" aria-label="Minimize">─</button>
+          <button type="button" id="btn-win-max" class="win-btn" title="Maximize" aria-label="Maximize">□</button>
+          <button type="button" id="btn-win-close" class="win-btn win-close" title="Close" aria-label="Close">✕</button>
         </div>
       </div>
     </header>
@@ -181,21 +147,21 @@
                 data-tab="settings" 
                 style="font-family: 'Solide Mirage', 'Space Grotesk', sans-serif; font-weight: 600; font-size: 1.75rem; line-height: 1.25;">SETTINGS</button>
         <div style="height: 10px;"></div>
-        <button type="button" class="nav-item-hover bg-transparent border-0 text-stalker-muted text-left cursor-pointer" 
+        <button type="button" class="nav-item-hover bg-transparent border-0 text-nav-secondary text-left cursor-pointer" 
                 data-tab="comms" 
                 style="font-family: 'Space Grotesk', sans-serif; font-weight: 500; font-size: 0.88rem; line-height: 1.55;">COMMS</button>
-        <button type="button" class="nav-item-hover bg-transparent border-0 text-stalker-muted text-left cursor-pointer" 
+        <button type="button" class="nav-item-hover bg-transparent border-0 text-nav-secondary text-left cursor-pointer" 
                 data-tab="contracts" 
                 style="font-family: 'Space Grotesk', sans-serif; font-weight: 500; font-size: 0.88rem; line-height: 1.55;">CONTRACTS</button>
-        <button type="button" class="nav-item-hover bg-transparent border-0 text-stalker-muted text-left cursor-pointer" 
+        <button type="button" class="nav-item-hover bg-transparent border-0 text-nav-secondary text-left cursor-pointer" 
                 data-tab="clan" 
                 style="font-family: 'Space Grotesk', sans-serif; font-weight: 500; font-size: 0.88rem; line-height: 1.55;">CLAN MASTER</button>
-        <button type="button" class="nav-item-hover bg-transparent border-0 text-stalker-muted text-left cursor-pointer" 
+        <button type="button" class="nav-item-hover bg-transparent border-0 text-nav-secondary text-left cursor-pointer" 
                 data-tab="achievements" 
                 style="font-family: 'Space Grotesk', sans-serif; font-weight: 500; font-size: 0.88rem; line-height: 1.55;">ACHIEVEMENTS</button>
-        <button type="button" id="btn-verify-nav" class="nav-item-hover bg-transparent border-0 text-stalker-muted text-left cursor-pointer" 
+        <button type="button" id="btn-verify-nav" class="nav-item-hover bg-transparent border-0 text-nav-secondary text-left cursor-pointer" 
                 style="font-family: 'Space Grotesk', sans-serif; font-weight: 500; font-size: 0.88rem; line-height: 1.55;">VERIFY SHA-256</button>
-        <button type="button" id="btn-quit-nav" class="nav-item-hover bg-transparent border-0 text-stalker-muted text-left cursor-pointer" 
+        <button type="button" id="btn-quit-nav" class="nav-item-hover bg-transparent border-0 text-nav-secondary text-left cursor-pointer" 
                 style="font-family: 'Space Grotesk', sans-serif; font-weight: 500; font-size: 0.88rem; line-height: 1.55;">QUIT</button>
       </nav>
 
@@ -267,8 +233,8 @@
             <span class="tabular" style="color: #C084FC; font-weight: 700;">✓</span>
           </div>
           <div class="checklist-row flex justify-between items-center px-2.5 py-1.75 text-sm">
-            <span>Kernel AC Session Token</span>
-            <span class="tabular" style="color: #C084FC; font-weight: 700;">✓</span>
+            <span>AC Session Attestation</span>
+            <span id="chk-session-ac" class="tabular text-xs font-semibold text-amber-400">GUEST</span>
           </div>
         </div>
 
@@ -284,11 +250,11 @@
 
     <!-- Footer -->
     <footer class="flex justify-between items-center text-xs text-stalker-muted mt-4">
-      <div class="flex items-center gap-1.5">
+      <div id="footer-esc-hint" class="flex items-center gap-1.5 hidden">
         <span class="keycap tabular">ESC</span>
-        <span>MENU</span>
+        <span>BACK</span>
       </div>
-      <div style="font-family: 'Space Grotesk', monospace;" class="tabular">v0.1.0.60HZ // CHORNOBYL-RECALL</div>
+      <div style="font-family: 'Space Grotesk', monospace;" class="tabular ml-auto">v0.1.0.60HZ // CHORNOBYL-RECALL</div>
     </footer>
   </div>
 
@@ -298,7 +264,7 @@
       <div class="modal-backdrop" id="modal-backdrop"></div>
       <div class="modal modal-enter">
         <div class="flex justify-between items-center mb-5 pb-3 border-b border-white/10">
-          <h2 id="modal-title" style="font-family: 'Solide Mirage', 'Unbounded', sans-serif; font-weight: 700; font-size: 1.25rem; color: var(--white); letter-spacing: 0.05em; margin: 0;"></h2>
+          <h2 id="modal-title" class="whitespace-nowrap truncate" style="font-family: 'Solide Mirage', 'Unbounded', sans-serif; font-weight: 700; font-size: 1.2rem; color: var(--white); letter-spacing: 0.05em; margin: 0;"></h2>
           <button type="button" id="modal-close" class="btn-icon" aria-label="Close modal">✕</button>
         </div>
         <div class="modal-content" id="modal-content"></div>

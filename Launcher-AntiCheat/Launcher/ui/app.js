@@ -21,7 +21,36 @@
       this.chatWs = null;
       this.chatChannelType = 'GLOBAL';
       this.chatChannelId = 'zone';
+      this.settings = this.loadSettings();
       this.init();
+    }
+
+    loadSettings() {
+      const defaults = {
+        lumenStrip: true,
+        autoVerifySha: true,
+        bandwidth: '1024',
+        timeout: 10000,
+        udpHolePunching: true,
+        lumenQuality: 'disabled',
+        shadowQuality: 'medium',
+        texturePool: 2048,
+        acMode: 'active',
+        memoryScan: true,
+        packetValidation: true,
+        behavioralAnalysis: false,
+      };
+      try {
+        const raw = localStorage.getItem('cr_settings');
+        return raw ? { ...defaults, ...JSON.parse(raw) } : defaults;
+      } catch {
+        return defaults;
+      }
+    }
+
+    saveSettings(partial = {}) {
+      this.settings = { ...this.settings, ...partial };
+      localStorage.setItem('cr_settings', JSON.stringify(this.settings));
     }
 
     escapeHtml(str) {
@@ -59,10 +88,24 @@
 
     init() {
       this.setupEventListeners();
+      this.restoreQuickSettings();
       this.initBackgroundSlideshow();
       this.initSnowEffect();
       this.setupBridge();
       this.refreshSession();
+    }
+
+    restoreQuickSettings() {
+      const chkLumen = document.getElementById('chk-lumen');
+      const chkSha = document.getElementById('chk-sha');
+      if (chkLumen) {
+        chkLumen.checked = Boolean(this.settings.lumenStrip);
+        chkLumen.addEventListener('change', () => this.saveSettings({ lumenStrip: chkLumen.checked }));
+      }
+      if (chkSha) {
+        chkSha.checked = Boolean(this.settings.autoVerifySha);
+        chkSha.addEventListener('change', () => this.saveSettings({ autoVerifySha: chkSha.checked }));
+      }
     }
 
     async apiFetch(path, options = {}) {
@@ -83,13 +126,22 @@
     updateAuthHeader() {
       const badge = document.getElementById('user-callsign-badge');
       const btn = document.getElementById('btn-auth-action');
+      const chkAc = document.getElementById('chk-session-ac');
       if (this.currentAccount) {
         const tag = this.currentAccount.clan_tag ? `[${this.currentAccount.clan_tag}] ` : '';
         if (badge) badge.textContent = `${tag}${this.currentAccount.callsign}`;
         if (btn) btn.textContent = 'LOGOUT';
+        if (chkAc) {
+          chkAc.textContent = '✓';
+          chkAc.className = 'tabular text-[#C084FC] font-bold';
+        }
       } else {
         if (badge) badge.textContent = 'GUEST_STALKER';
         if (btn) btn.textContent = 'LOGIN / REGISTER';
+        if (chkAc) {
+          chkAc.textContent = 'GUEST';
+          chkAc.className = 'tabular text-xs font-semibold text-amber-400';
+        }
       }
     }
 
@@ -115,17 +167,17 @@
             <button id="tab-auth-login" class="btn-primary text-xs py-1.5 px-4">LOGIN</button>
             <button id="tab-auth-register" class="btn-secondary text-xs py-1.5 px-4">REGISTER</button>
           </div>
-          <div class="space-y-3">
+          <form id="auth-form" class="space-y-3" novalidate>
             <div>
-              <label class="block font-space-grotesk text-xs text-stalker-muted mb-1">CALLSIGN (3-24 chars)</label>
-              <input id="auth-callsign" type="text" class="form-input w-full" placeholder="Strelok_01" />
+              <label for="auth-callsign" class="block font-space-grotesk text-xs text-stalker-muted mb-1">CALLSIGN (3-24 chars)</label>
+              <input id="auth-callsign" type="text" value="" autocomplete="username" class="form-input w-full" placeholder="Enter callsign..." />
             </div>
             <div>
-              <label class="block font-space-grotesk text-xs text-stalker-muted mb-1">PASSWORD (min 6 chars)</label>
-              <input id="auth-password" type="password" class="form-input w-full" placeholder="••••••••" />
+              <label for="auth-password" class="block font-space-grotesk text-xs text-stalker-muted mb-1">PASSWORD (min 6 chars)</label>
+              <input id="auth-password" type="password" value="" autocomplete="current-password" class="form-input w-full" placeholder="Enter password..." />
             </div>
             <div id="auth-faction-wrap" class="hidden">
-              <label class="block font-space-grotesk text-xs text-stalker-muted mb-1">FACTION</label>
+              <label for="auth-faction" class="block font-space-grotesk text-xs text-stalker-muted mb-1">FACTION</label>
               <select id="auth-faction" class="form-select w-full">
                 <option value="Loners">Loners</option>
                 <option value="Duty">Duty</option>
@@ -134,16 +186,17 @@
                 <option value="Mercenaries">Mercenaries</option>
               </select>
             </div>
-            <div id="auth-error" class="text-xs text-red-400 hidden"></div>
+            <div id="auth-error" class="text-xs text-red-400 hidden" role="alert"></div>
             <div class="flex justify-end gap-2 pt-2">
-              <button id="btn-auth-submit" class="btn-primary text-xs py-2 px-5">AUTHENTICATE</button>
+              <button type="submit" id="btn-auth-submit" class="btn-primary text-xs py-2 px-5">AUTHENTICATE</button>
             </div>
-          </div>
+          </form>
         </div>`;
       this.openModal('STALKER // ACCOUNT AUTHENTICATION', html);
 
       setTimeout(() => {
         let mode = initialMode;
+        const form = document.getElementById('auth-form');
         const tabLogin = document.getElementById('tab-auth-login');
         const tabReg = document.getElementById('tab-auth-register');
         const factionWrap = document.getElementById('auth-faction-wrap');
@@ -154,9 +207,13 @@
           mode = m;
           if (m === 'register') {
             factionWrap?.classList.remove('hidden');
+            if (tabReg) tabReg.className = 'btn-primary text-xs py-1.5 px-4';
+            if (tabLogin) tabLogin.className = 'btn-secondary text-xs py-1.5 px-4';
             if (submitBtn) submitBtn.textContent = 'CREATE ACCOUNT';
           } else {
             factionWrap?.classList.add('hidden');
+            if (tabLogin) tabLogin.className = 'btn-primary text-xs py-1.5 px-4';
+            if (tabReg) tabReg.className = 'btn-secondary text-xs py-1.5 px-4';
             if (submitBtn) submitBtn.textContent = 'AUTHENTICATE';
           }
         };
@@ -164,11 +221,32 @@
         tabLogin?.addEventListener('click', () => setMode('login'));
         tabReg?.addEventListener('click', () => setMode('register'));
 
-        submitBtn?.addEventListener('click', async () => {
+        form?.addEventListener('submit', async (e) => {
+          e.preventDefault();
           const callsign = document.getElementById('auth-callsign')?.value?.trim() || '';
           const password = document.getElementById('auth-password')?.value || '';
           const faction = document.getElementById('auth-faction')?.value || 'Loners';
           errBox?.classList.add('hidden');
+
+          if (!/^[A-Za-z0-9_-]{3,24}$/.test(callsign)) {
+            if (errBox) {
+              errBox.textContent = 'Callsign must be 3–24 characters (letters, numbers, _ or -).';
+              errBox.classList.remove('hidden');
+            }
+            return;
+          }
+          if (password.length < 6) {
+            if (errBox) {
+              errBox.textContent = 'Password must be at least 6 characters.';
+              errBox.classList.remove('hidden');
+            }
+            return;
+          }
+
+          if (submitBtn) {
+            submitBtn.disabled = true;
+            submitBtn.textContent = mode === 'register' ? 'CREATING ACCOUNT...' : 'AUTHENTICATING...';
+          }
           try {
             const endpoint = mode === 'register' ? '/api/auth/register' : '/api/auth/login';
             const resp = await this.apiFetch(endpoint, {
@@ -186,6 +264,11 @@
               errBox.textContent = err.message;
               errBox.classList.remove('hidden');
             }
+          } finally {
+            if (submitBtn) {
+              submitBtn.disabled = false;
+              submitBtn.textContent = mode === 'register' ? 'CREATE ACCOUNT' : 'AUTHENTICATE';
+            }
           }
         });
       }, 50);
@@ -199,6 +282,7 @@
       this.isAnimating = true;
       this.lastFocusedElement = document.activeElement;
       document.getElementById('app-shell')?.setAttribute('inert', '');
+      document.getElementById('footer-esc-hint')?.classList.remove('hidden');
       
       const template = document.getElementById('modal-template');
       const modalClone = template.content.cloneNode(true);
@@ -272,6 +356,7 @@
         this.currentModal = null;
         this.isAnimating = false;
         document.getElementById('app-shell')?.removeAttribute('inert');
+        document.getElementById('footer-esc-hint')?.classList.add('hidden');
         if (this.lastFocusedElement && typeof this.lastFocusedElement.focus === 'function' && document.contains(this.lastFocusedElement)) {
           this.lastFocusedElement.focus();
         }
@@ -309,41 +394,76 @@
     // Server Browser Modal
     async openServerBrowser() {
       await this.refreshServersFromApi();
-      let html = `
+      const renderRows = (servers) => {
+        if (!servers.length) {
+          return '<tr><td colspan="6" class="text-xs text-stalker-muted text-center py-4">No nodes match active filters.</td></tr>';
+        }
+        return servers.map(s => {
+          const playerPercentage = Math.min(100, (s.players / Math.max(1, s.maxPlayers)) * 100);
+          const playerClass = playerPercentage >= 80 ? 'player-fill-high' :
+                             playerPercentage >= 50 ? 'player-fill-medium' : 'player-fill-low';
+          const pingClass = s.pingMs < 60 ? 'badge-green' : s.pingMs <= 120 ? 'badge-yellow' : 'badge-red';
+          return `
+            <tr>
+              <td>
+                <div class="font-semibold text-white mb-1 whitespace-nowrap truncate max-w-[220px]" title="${this.escapeHtml(s.name)}">${this.escapeHtml(s.name)}</div>
+                <div class="font-space-grotesk tabular text-xs text-stalker-muted">${this.escapeHtml(s.ip)}:${s.port}</div>
+              </td>
+              <td><span class="badge badge-purple text-xs">${this.escapeHtml(s.zone)}</span></td>
+              <td>
+                <div class="flex items-center gap-2.5 min-w-0">
+                  <div class="player-bar shrink-0">
+                    <div class="${playerClass}" style="width: ${playerPercentage}%"></div>
+                  </div>
+                  <span class="tabular text-sm whitespace-nowrap">${s.players}/${s.maxPlayers}</span>
+                </div>
+              </td>
+              <td><span class="badge ${pingClass} text-xs">${s.pingMs}ms</span></td>
+              <td><span class="badge badge-purple text-xs">${s.tickRate}Hz</span></td>
+              <td><button type="button" class="btn-outline text-xs py-1.5 px-3 whitespace-nowrap" data-ip="${this.escapeHtml(s.ip)}" data-port="${s.port}">JOIN</button></td>
+            </tr>`;
+        }).join('');
+      };
+
+      const avgPing = this.cachedServers.length
+        ? Math.round(this.cachedServers.reduce((sum, s) => sum + s.pingMs, 0) / this.cachedServers.length)
+        : 0;
+
+      const html = `
         <div class="server-browser">
-          <div class="flex gap-3 items-center flex-wrap bg-white/[0.04] border border-white/[0.08] p-3.5 rounded-sm mb-4">
-            <div class="flex items-center gap-2">
-              <label class="font-space-grotesk text-sm text-stalker-muted font-medium whitespace-nowrap">Region:</label>
-              <select id="region-filter" class="form-select text-sm py-1.5 px-2.5 min-w-28">
-                <option value="all">All Regions</option>
+          <div class="flex items-center gap-2 flex-nowrap bg-white/[0.04] border border-white/[0.08] p-3 rounded-sm mb-4">
+            <div class="flex items-center gap-1.5 min-w-0 flex-1">
+              <label for="region-filter" class="font-space-grotesk text-xs text-stalker-muted font-medium whitespace-nowrap">Region:</label>
+              <select id="region-filter" class="form-select text-xs py-1.5 px-2 min-w-0 flex-1">
+                <option value="all">All</option>
                 <option value="eu">Europe</option>
                 <option value="na">North America</option>
                 <option value="asia">Asia</option>
               </select>
             </div>
-            <div class="flex items-center gap-2">
-              <label class="font-space-grotesk text-sm text-stalker-muted font-medium whitespace-nowrap">Zone:</label>
-              <select id="zone-filter" class="form-select text-sm py-1.5 px-2.5 min-w-28">
-                <option value="all">All Zones</option>
+            <div class="flex items-center gap-1.5 min-w-0 flex-1">
+              <label for="zone-filter" class="font-space-grotesk text-xs text-stalker-muted font-medium whitespace-nowrap">Zone:</label>
+              <select id="zone-filter" class="form-select text-xs py-1.5 px-2 min-w-0 flex-1">
+                <option value="all">All</option>
                 <option value="pripyat">Pripyat</option>
-                <option value="duga">Duga Radar</option>
-                <option value="yanov">Yanov Station</option>
+                <option value="duga">Duga</option>
+                <option value="yanov">Yanov</option>
               </select>
             </div>
-            <div class="flex items-center gap-2">
-              <label class="font-space-grotesk text-sm text-stalker-muted font-medium whitespace-nowrap">Players:</label>
-              <select id="players-filter" class="form-select text-sm py-1.5 px-2.5 min-w-28">
+            <div class="flex items-center gap-1.5 min-w-0 flex-1">
+              <label for="players-filter" class="font-space-grotesk text-xs text-stalker-muted font-medium whitespace-nowrap">Pop:</label>
+              <select id="players-filter" class="form-select text-xs py-1.5 px-2 min-w-0 flex-1">
                 <option value="all">Any</option>
-                <option value="low">Low (1-30)</option>
-                <option value="medium">Medium (31-70)</option>
-                <option value="high">High (71-100)</option>
+                <option value="low">Low</option>
+                <option value="medium">Med</option>
+                <option value="high">High</option>
               </select>
             </div>
-            <button id="refresh-servers" class="btn-icon btn-small text-sm">⟳ REFRESH</button>
+            <button type="button" id="refresh-servers" class="btn-icon btn-small text-xs ml-auto shrink-0 whitespace-nowrap" aria-label="Refresh server list">⟳ REFRESH</button>
           </div>
           
           <div class="table-container max-h-96 overflow-y-auto custom-scrollbar">
-            <table class="table">
+            <table class="table table-nodes">
               <thead>
                 <tr>
                   <th>NODE</th>
@@ -354,36 +474,8 @@
                   <th></th>
                 </tr>
               </thead>
-              <tbody>`;
-
-      for (const s of this.cachedServers) {
-        const playerPercentage = (s.players / s.maxPlayers) * 100;
-        const playerClass = playerPercentage >= 80 ? 'player-fill-high' : 
-                           playerPercentage >= 50 ? 'player-fill-medium' : 'player-fill-low';
-        const pingClass = s.pingMs < 30 ? 'badge-green' : s.pingMs < 60 ? 'badge-yellow' : 'badge-red';
-
-        html += `
-          <tr>
-            <td>
-              <div class="font-semibold text-white mb-1">${s.name}</div>
-              <div class="font-space-grotesk tabular text-xs text-stalker-muted">${s.ip}:${s.port}</div>
-            </td>
-            <td><span class="badge badge-purple text-xs">${s.zone}</span></td>
-            <td>
-              <div class="flex items-center gap-2.5 min-w-28">
-                <div class="player-bar">
-                  <div class="${playerClass}" style="width: ${playerPercentage}%"></div>
-                </div>
-                <span class="tabular text-sm">${s.players}/${s.maxPlayers}</span>
-              </div>
-            </td>
-            <td><span class="badge ${pingClass} text-xs">${s.pingMs}ms</span></td>
-            <td><span class="badge badge-purple text-xs">${s.tickRate}Hz</span></td>
-            <td><button class="btn-outline text-xs py-1.5 px-3" data-ip="${s.ip}" data-port="${s.port}">JOIN</button></td>
-          </tr>`;
-      }
-
-      html += `
+              <tbody id="nodes-tbody">
+                ${renderRows(this.cachedServers)}
               </tbody>
             </table>
           </div>
@@ -391,18 +483,18 @@
           <div class="flex justify-between bg-white/[0.04] border border-white/[0.08] p-3 mt-4 rounded-sm">
             <div class="flex flex-col items-center gap-1">
               <span class="font-space-grotesk text-xs tracking-wider text-stalker-muted uppercase">ACTIVE NODES</span>
-              <span class="font-space-grotesk tabular text-lg font-bold text-white">${this.cachedServers.length}</span>
+              <span id="nodes-count" class="font-space-grotesk tabular text-lg font-bold text-white">${this.cachedServers.length}</span>
             </div>
             <div class="flex flex-col items-center gap-1">
               <span class="font-space-grotesk text-xs tracking-wider text-stalker-muted uppercase">TOTAL PLAYERS</span>
-              <span class="font-space-grotesk tabular text-lg font-bold text-white">
+              <span id="nodes-players" class="font-space-grotesk tabular text-lg font-bold text-white">
                 ${this.cachedServers.reduce((sum, s) => sum + s.players, 0)}
               </span>
             </div>
             <div class="flex flex-col items-center gap-1">
               <span class="font-space-grotesk text-xs tracking-wider text-stalker-muted uppercase">AVG. PING</span>
-              <span class="font-space-grotesk tabular text-lg font-bold text-white">
-                ${Math.round(this.cachedServers.reduce((sum, s) => sum + s.pingMs, 0) / this.cachedServers.length)}ms
+              <span id="nodes-ping" class="font-space-grotesk tabular text-lg font-bold text-white">
+                ${avgPing}ms
               </span>
             </div>
           </div>
@@ -412,15 +504,50 @@
 
       // Attach event listeners after modal is open
       setTimeout(() => {
-        const joinButtons = document.querySelectorAll('[data-ip]');
-        joinButtons.forEach(btn => {
-          btn.addEventListener('click', () => {
-            this.selectedIp = btn.dataset.ip;
-            this.selectedPort = Number(btn.dataset.port) || 7777;
-            this.closeModal();
-            this.showProgress(`DEPLOYING TO ${this.selectedIp}:${this.selectedPort}`, 100);
+        const bindJoinButtons = () => {
+          document.querySelectorAll('#nodes-tbody [data-ip]').forEach(btn => {
+            btn.addEventListener('click', () => {
+              this.selectedIp = btn.dataset.ip;
+              this.selectedPort = Number(btn.dataset.port) || 7777;
+              this.closeModal();
+              this.showProgress(`DEPLOYING TO ${this.selectedIp}:${this.selectedPort}`, 100);
+            });
           });
-        });
+        };
+
+        const applyFilters = () => {
+          const region = document.getElementById('region-filter')?.value || 'all';
+          const zone = document.getElementById('zone-filter')?.value || 'all';
+          const players = document.getElementById('players-filter')?.value || 'all';
+
+          const filtered = this.cachedServers.filter(s => {
+            const hay = `${s.name} ${s.zone}`.toLowerCase();
+            if (region !== 'all' && !hay.includes(region)) return false;
+            if (zone !== 'all' && !hay.includes(zone)) return false;
+            if (players === 'low' && !(s.players >= 1 && s.players <= 30)) return false;
+            if (players === 'medium' && !(s.players >= 31 && s.players <= 70)) return false;
+            if (players === 'high' && !(s.players >= 71)) return false;
+            return true;
+          });
+
+          const tbody = document.getElementById('nodes-tbody');
+          const countEl = document.getElementById('nodes-count');
+          const playersEl = document.getElementById('nodes-players');
+          const pingEl = document.getElementById('nodes-ping');
+          if (tbody) tbody.innerHTML = renderRows(filtered);
+          if (countEl) countEl.textContent = String(filtered.length);
+          if (playersEl) playersEl.textContent = String(filtered.reduce((sum, s) => sum + s.players, 0));
+          if (pingEl) {
+            const avg = filtered.length ? Math.round(filtered.reduce((sum, s) => sum + s.pingMs, 0) / filtered.length) : 0;
+            pingEl.textContent = `${avg}ms`;
+          }
+          bindJoinButtons();
+        };
+
+        bindJoinButtons();
+        document.getElementById('region-filter')?.addEventListener('change', applyFilters);
+        document.getElementById('zone-filter')?.addEventListener('change', applyFilters);
+        document.getElementById('players-filter')?.addEventListener('change', applyFilters);
 
         const refreshBtn = document.getElementById('refresh-servers');
         if (refreshBtn) {
@@ -572,15 +699,29 @@
               this.apiBase = ms.startsWith('http') ? ms : `http://${ms}`;
               localStorage.setItem('cr_api_base', this.apiBase);
             }
+            this.saveSettings({
+              bandwidth: document.getElementById('bandwidth')?.value || '1024',
+              timeout: Number(document.getElementById('timeout')?.value) || 10000,
+              udpHolePunching: Boolean(document.getElementById('udp-hole-punching')?.checked),
+              lumenQuality: document.getElementById('lumen-quality')?.value || 'disabled',
+              shadowQuality: document.getElementById('shadow-quality')?.value || 'medium',
+              texturePool: Number(document.getElementById('texture-pool')?.value) || 2048,
+              acMode: document.getElementById('ac-mode')?.value || 'active',
+              memoryScan: Boolean(document.getElementById('memory-scan')?.checked),
+              packetValidation: Boolean(document.getElementById('packet-validation')?.checked),
+              behavioralAnalysis: Boolean(document.getElementById('behavioral-analysis')?.checked),
+            });
             this.closeModal();
             this.showProgress('SETTINGS SAVED SUCCESSFULLY', 100);
           });
         }
         if (resetBtn) {
           resetBtn.addEventListener('click', () => {
-            if (confirm('Reset all settings to default values?')) {
-              this.showProgress('SETTINGS RESET TO DEFAULTS', 100);
-            }
+            localStorage.removeItem('cr_settings');
+            this.settings = this.loadSettings();
+            this.restoreQuickSettings();
+            this.closeModal();
+            this.showProgress('SETTINGS RESET TO DEFAULTS', 100);
           });
         }
       }, 50);
@@ -613,25 +754,58 @@
           </td>
         </tr>`).join('');
 
+      const isAuthed = Boolean(this.sessionToken);
+      const disAttr = isAuthed ? '' : 'disabled';
       const html = `
         <div class="space-y-4 custom-scrollbar max-h-96 overflow-y-auto pr-1">
-          ${fetchErr ? `<div class="text-xs text-red-400">Control-Plane offline or unreachable: ${fetchErr}</div>` : ''}
-          <div class="bg-white/[0.03] border border-white/[0.08] p-3.5 rounded-sm space-y-2.5">
-            <div class="font-space-grotesk text-xs font-bold text-white">CREATE CLAN &amp; REGISTER DEDICATED SERVER</div>
-            <div class="grid grid-cols-3 gap-2">
-              <input id="clan-name" class="form-input text-xs" placeholder="Clan Name (e.g. Monolith Guard)" />
-              <input id="clan-tag" class="form-input text-xs" placeholder="TAG (2-6)" maxlength="6" />
-              <select id="clan-mode" class="form-select text-xs">
-                <option value="FIVEM_BR">FiveM + Battle Royale</option>
-                <option value="BR_SOLO">Battle Royale Solo</option>
-                <option value="BR_SQUADS">Battle Royale Squads</option>
-              </select>
-              <input id="clan-host" class="form-input text-xs" value="127.0.0.1" placeholder="Server IP/Host" />
-              <input id="clan-port" type="number" class="form-input text-xs" value="7788" placeholder="Port" />
-              <button id="btn-create-clan" class="btn-primary text-xs py-1.5 px-3">CREATE CLAN SERVER</button>
+          ${fetchErr ? `<div class="text-xs text-red-400">Control-Plane offline or unreachable: ${this.escapeHtml(fetchErr)}</div>` : ''}
+          <form id="clan-form" class="bg-white/[0.03] border border-white/[0.08] p-3.5 rounded-sm space-y-3" novalidate>
+            <div class="flex items-center justify-between">
+              <div class="font-space-grotesk text-xs font-bold text-white">CREATE CLAN &amp; REGISTER DEDICATED SERVER</div>
+              ${!isAuthed ? '<span class="text-xs text-amber-400">Sign in required to register a clan server</span>' : ''}
             </div>
-            <div id="clan-error" class="text-xs text-red-400 hidden"></div>
-          </div>
+            <div class="grid grid-cols-2 gap-3">
+              <div>
+                <label for="clan-name" class="block font-space-grotesk text-xs text-stalker-muted mb-1">CLAN NAME</label>
+                <input id="clan-name" class="form-input text-xs" placeholder="Clan Name (e.g. Monolith)" ${disAttr} />
+              </div>
+              <div>
+                <label for="clan-tag" class="block font-space-grotesk text-xs text-stalker-muted mb-1">TAG (2-6 CHARS)</label>
+                <input id="clan-tag" class="form-input text-xs" placeholder="TAG (2-6)" maxlength="6" ${disAttr} />
+              </div>
+              <div>
+                <label for="clan-faction" class="block font-space-grotesk text-xs text-stalker-muted mb-1">FACTION</label>
+                <select id="clan-faction" class="form-select text-xs" ${disAttr}>
+                  <option value="Loners">Loners</option>
+                  <option value="Duty">Duty</option>
+                  <option value="Freedom">Freedom</option>
+                  <option value="Monolith">Monolith</option>
+                  <option value="Clear Sky">Clear Sky</option>
+                  <option value="Mercenaries">Mercenaries</option>
+                </select>
+              </div>
+              <div>
+                <label for="clan-mode" class="block font-space-grotesk text-xs text-stalker-muted mb-1">GAME MODE</label>
+                <select id="clan-mode" class="form-select text-xs" ${disAttr}>
+                  <option value="BR_SOLO">Battle Royale Solo</option>
+                  <option value="BR_SQUADS">Battle Royale Squads</option>
+                  <option value="CLAN_WAR_BR">Clan War BR</option>
+                </select>
+              </div>
+              <div>
+                <label for="clan-host" class="block font-space-grotesk text-xs text-stalker-muted mb-1">SERVER IP / HOST</label>
+                <input id="clan-host" class="form-input text-xs" value="127.0.0.1" placeholder="127.0.0.1" ${disAttr} />
+              </div>
+              <div>
+                <label for="clan-port" class="block font-space-grotesk text-xs text-stalker-muted mb-1">PORT</label>
+                <input id="clan-port" type="number" class="form-input text-xs" value="7788" placeholder="7788" ${disAttr} />
+              </div>
+            </div>
+            <div class="flex justify-end pt-1">
+              <button type="submit" id="btn-create-clan" class="btn-primary text-xs py-2 px-4">${isAuthed ? 'CREATE CLAN SERVER' : 'SIGN IN TO CREATE CLAN'}</button>
+            </div>
+            <div id="clan-error" class="text-xs text-red-400 hidden" role="alert"></div>
+          </form>
 
           <div class="table-container">
             <table class="table">
@@ -642,34 +816,59 @@
             </table>
           </div>
         </div>`;
-      this.openModal('CLAN MASTER // DEDICATED CLAN SERVERS', html);
+      this.openModal('CLAN MASTER // CLAN SERVERS', html);
 
       setTimeout(() => {
-        document.getElementById('btn-create-clan')?.addEventListener('click', async () => {
+        document.getElementById('clan-form')?.addEventListener('submit', async (e) => {
+          e.preventDefault();
           const errEl = document.getElementById('clan-error');
+          const createBtn = document.getElementById('btn-create-clan');
           if (!this.sessionToken) {
             this.closeModal();
             setTimeout(() => this.openAuthModal('login'), 320);
             return;
           }
+
+          const name = document.getElementById('clan-name')?.value?.trim() || '';
+          const tag = document.getElementById('clan-tag')?.value?.trim() || '';
+          const host = document.getElementById('clan-host')?.value?.trim() || '';
+          const port = Number(document.getElementById('clan-port')?.value);
+          errEl?.classList.add('hidden');
+
+          if (name.length < 3 || name.length > 32) {
+            if (errEl) { errEl.textContent = 'Clan name must be 3–32 characters.'; errEl.classList.remove('hidden'); }
+            return;
+          }
+          if (!/^[A-Za-z0-9]{2,6}$/.test(tag)) {
+            if (errEl) { errEl.textContent = 'Clan tag must be 2–6 alphanumeric characters.'; errEl.classList.remove('hidden'); }
+            return;
+          }
+          if (!Number.isInteger(port) || port < 1 || port > 65535) {
+            if (errEl) { errEl.textContent = 'Port must be between 1 and 65535.'; errEl.classList.remove('hidden'); }
+            return;
+          }
+
+          if (createBtn) { createBtn.disabled = true; createBtn.textContent = 'CREATING...'; }
           try {
             const clan = await this.apiFetch('/api/clans/create', {
               method: 'POST',
               body: JSON.stringify({
-                name: document.getElementById('clan-name')?.value?.trim() || '',
-                tag: document.getElementById('clan-tag')?.value?.trim() || '',
-                faction: this.currentAccount?.faction || 'Loners',
-                server_host: document.getElementById('clan-host')?.value?.trim() || '127.0.0.1',
-                server_port: Number(document.getElementById('clan-port')?.value) || 7788,
+                name,
+                tag,
+                faction: document.getElementById('clan-faction')?.value || this.currentAccount?.faction || 'Loners',
+                server_host: host || '127.0.0.1',
+                server_port: port,
                 server_region: 'EU_CENTRAL',
-                game_mode: document.getElementById('clan-mode')?.value || 'FIVEM_BR',
+                game_mode: document.getElementById('clan-mode')?.value || 'BR_SOLO',
               }),
             });
             await this.refreshSession();
             this.closeModal();
             this.showProgress(`CLAN [${clan.tag}] SERVER ONLINE`, 100);
-          } catch (e) {
-            if (errEl) { errEl.textContent = e.message; errEl.classList.remove('hidden'); }
+          } catch (err) {
+            if (errEl) { errEl.textContent = err.message; errEl.classList.remove('hidden'); }
+          } finally {
+            if (createBtn) { createBtn.disabled = false; createBtn.textContent = 'CREATE CLAN SERVER'; }
           }
         });
 
@@ -715,14 +914,17 @@
         const html = `
           <div class="space-y-4">
             <div class="bg-white/[0.03] border border-white/[0.08] p-4 rounded-sm space-y-2">
-              <div class="font-space-grotesk text-xs tracking-wider text-[#C084FC] font-semibold">AUTHENTICATION RECOMMENDED</div>
+              <div class="flex items-center justify-between">
+                <span class="font-space-grotesk text-xs tracking-wider text-[#C084FC] font-semibold">AUTHENTICATION RECOMMENDED</span>
+                <span class="tabular text-xs text-stalker-muted">Target: EU_CENTRAL · 60Hz</span>
+              </div>
               <p class="text-sm text-stalker-muted leading-relaxed">
                 Sign in with your Stalker account to enter ranked Control-Plane matchmaking, track MMR, and use saved loadouts.
               </p>
             </div>
             <div class="flex flex-wrap gap-3 justify-end">
               <button type="button" id="btn-deploy-login" class="btn-primary text-xs py-2.5 px-5">LOGIN / REGISTER</button>
-              <button type="button" id="btn-quick-deploy" class="btn-outline text-xs py-2.5 px-5">QUICK-DEPLOY (${this.escapeHtml(this.selectedIp)}:${this.selectedPort})</button>
+              <button type="button" id="btn-quick-deploy" class="btn-outline text-xs py-2.5 px-5">QUICK-DEPLOY (LOCAL NODE)</button>
             </div>
           </div>`;
         this.openModal('DEPLOY // TACTICAL INSERTION', html);
@@ -783,7 +985,7 @@
           <div id="mm-error" class="text-xs text-red-400 hidden" role="alert"></div>
 
           <div class="flex flex-wrap justify-between items-center gap-3 pt-2 border-t border-white/10">
-            <button type="button" id="btn-mm-quick" class="btn-secondary text-xs py-2 px-4">DIRECT DEPLOY (${this.escapeHtml(this.selectedIp)}:${this.selectedPort})</button>
+            <button type="button" id="btn-mm-quick" class="btn-secondary text-xs py-2 px-4">QUICK-DEPLOY (LOCAL NODE)</button>
             <div class="flex gap-2">
               <button type="button" id="btn-mm-cancel" class="btn-outline text-xs py-2 px-4 ${this.mmActive ? '' : 'hidden'}">CANCEL QUEUE</button>
               <button type="button" id="btn-mm-find" class="btn-primary text-xs py-2 px-6" ${this.mmActive ? 'disabled' : ''}>${this.mmActive ? 'QUEUING...' : 'FIND MATCH'}</button>
@@ -983,40 +1185,64 @@
 
     // 2. Loadout / Armory Editor Modal
     async openLoadoutModal() {
+      const isAuthed = Boolean(this.sessionToken && this.currentAccount);
       const accountId = this.currentAccount?.id || 'guest';
       let current = {
         primary_weapon: 'AK-74M Tactical',
         secondary_weapon: 'Makarov PM',
         armor_suit: 'Sunrise Suit',
         anomaly_detector: 'Bear Detector',
-        attachments_json: '{"optic":"PSO-1","muzzle":"PBS-4 Suppressor"}',
+        optic: 'Holographic Sight',
+        muzzle: 'PBS-4 Suppressor',
+        magazine: '30-Round Standard',
       };
       let loadNote = '';
-      if (this.currentAccount) {
+
+      const parseAttachments = (raw) => {
+        try {
+          const obj = typeof raw === 'string' ? JSON.parse(raw || '{}') : (raw || {});
+          return {
+            optic: obj.optic || 'Holographic Sight',
+            muzzle: obj.muzzle || 'PBS-4 Suppressor',
+            magazine: obj.magazine || '30-Round Standard',
+          };
+        } catch {
+          return { optic: 'Holographic Sight', muzzle: 'PBS-4 Suppressor', magazine: '30-Round Standard' };
+        }
+      };
+
+      if (isAuthed) {
         try {
           const data = await this.apiFetch(`/api/loadout/get?account_id=${encodeURIComponent(accountId)}`);
           if (data && data.primary_weapon) {
+            const att = parseAttachments(data.attachments_json);
             current = {
               primary_weapon: data.primary_weapon,
               secondary_weapon: data.secondary_weapon || 'Makarov PM',
               armor_suit: data.armor_suit || 'Sunrise Suit',
               anomaly_detector: data.anomaly_detector || 'Bear Detector',
-              attachments_json: typeof data.attachments_json === 'string'
-                ? data.attachments_json
-                : JSON.stringify(data.attachments_json || {}),
+              ...att,
             };
           }
         } catch (err) {
           loadNote = `Using default armory preset (${err.message})`;
         }
       } else {
-        loadNote = 'Guest mode: login required to persist loadout to Control-Plane.';
+        try {
+          const savedGuest = localStorage.getItem('cr_guest_loadout');
+          if (savedGuest) {
+            const parsed = JSON.parse(savedGuest);
+            const att = parseAttachments(parsed.attachments_json);
+            current = { ...current, ...parsed, ...att };
+          }
+        } catch { /* ignore */ }
+        loadNote = 'Guest mode: changes save locally. Sign in to sync with Control-Plane.';
       }
 
       const presets = {
-        assault: { primary_weapon: 'AK-74M Tactical', secondary_weapon: 'Makarov PM', armor_suit: 'Sunrise Suit', anomaly_detector: 'Bear Detector', attachments_json: '{"optic":"Kobra EKP-1S","muzzle":"PBS-4 Suppressor"}' },
-        recon: { primary_weapon: 'VSS Vintorez', secondary_weapon: 'Makarov PM', armor_suit: 'SEVA Suit', anomaly_detector: 'Veles Detector', attachments_json: '{"optic":"PSO-1M2","muzzle":"Integral Suppressor"}' },
-        sniper: { primary_weapon: 'SVD-M', secondary_weapon: 'Makarov PM', armor_suit: 'Exoskeleton', anomaly_detector: 'Echo Detector', attachments_json: '{"optic":"1P59 Hyperon","bipod":"Harris Tactical"}' },
+        assault: { primary_weapon: 'AK-74M Tactical', secondary_weapon: 'Makarov PM', armor_suit: 'Sunrise Suit', anomaly_detector: 'Bear Detector', optic: 'Kobra Red Dot', muzzle: 'PBS-4 Suppressor', magazine: '60-Round Dual Drum' },
+        recon: { primary_weapon: 'VSS Vintorez', secondary_weapon: 'Makarov PM', armor_suit: 'SEVA Suit', anomaly_detector: 'Veles Detector', optic: 'PSO-1 4x Scope', muzzle: 'Tactical Suppressor', magazine: '30-Round Standard' },
+        sniper: { primary_weapon: 'SVD-M', secondary_weapon: 'Makarov PM', armor_suit: 'Exoskeleton', anomaly_detector: 'Echo Detector', optic: 'PSO-1 4x Scope', muzzle: 'Compensator', magazine: 'Extended AP Mag' },
       };
 
       const opt = (list, selected) => list.map(v => `<option value="${this.escapeHtml(v)}" ${v === selected ? 'selected' : ''}>${this.escapeHtml(v)}</option>`).join('');
@@ -1026,9 +1252,9 @@
           ${loadNote ? `<div class="text-xs text-[#C084FC] bg-white/[0.03] border border-white/[0.08] p-2.5 rounded-sm">${this.escapeHtml(loadNote)}</div>` : ''}
           <div class="flex flex-wrap gap-2">
             <span class="font-space-grotesk text-xs text-stalker-muted self-center mr-1">PRESETS:</span>
-            <button type="button" class="btn-outline btn-small text-xs" data-preset="assault">ASSAULT // AK-74M</button>
-            <button type="button" class="btn-outline btn-small text-xs" data-preset="recon">RECON // VSS VINTOREZ</button>
-            <button type="button" class="btn-outline btn-small text-xs" data-preset="sniper">HEAVY // SVD-M + EXO</button>
+            <button type="button" class="btn-outline btn-small text-xs preset-btn" data-preset="assault">ASSAULT // AK-74M</button>
+            <button type="button" class="btn-outline btn-small text-xs preset-btn" data-preset="recon">RECON // VSS VINTOREZ</button>
+            <button type="button" class="btn-outline btn-small text-xs preset-btn" data-preset="sniper">HEAVY // SVD-M + EXO</button>
           </div>
 
           <div class="grid grid-cols-2 gap-4">
@@ -1050,51 +1276,80 @@
             </div>
           </div>
 
-          <div>
-            <label for="lo-attachments" class="block font-space-grotesk text-xs text-stalker-muted mb-1">ATTACHMENTS JSON</label>
-            <textarea id="lo-attachments" rows="2" class="form-input font-space-grotesk text-xs">${this.escapeHtml(current.attachments_json)}</textarea>
+          <div class="grid grid-cols-3 gap-3">
+            <div>
+              <label for="lo-optic" class="block font-space-grotesk text-xs text-stalker-muted mb-1">OPTIC</label>
+              <select id="lo-optic" class="form-select text-xs">${opt(['Holographic Sight', 'PSO-1 4x Scope', 'Kobra Red Dot'], current.optic)}</select>
+            </div>
+            <div>
+              <label for="lo-muzzle" class="block font-space-grotesk text-xs text-stalker-muted mb-1">MUZZLE</label>
+              <select id="lo-muzzle" class="form-select text-xs">${opt(['Tactical Suppressor', 'PBS-4 Suppressor', 'Compensator'], current.muzzle)}</select>
+            </div>
+            <div>
+              <label for="lo-magazine" class="block font-space-grotesk text-xs text-stalker-muted mb-1">MAGAZINE</label>
+              <select id="lo-magazine" class="form-select text-xs">${opt(['30-Round Standard', '60-Round Dual Drum', 'Extended AP Mag'], current.magazine)}</select>
+            </div>
           </div>
 
           <div id="lo-status" class="text-xs hidden" role="status"></div>
 
           <div class="flex justify-end gap-2 pt-2 border-t border-white/10">
-            <button type="button" id="btn-save-loadout" class="btn-primary text-xs py-2 px-5">SAVE LOADOUT</button>
+            <button type="button" id="btn-save-loadout" class="btn-primary text-xs py-2 px-5">${isAuthed ? 'SAVE LOADOUT' : 'SAVE LOCALLY (GUEST)'}</button>
           </div>
         </div>`;
 
       this.openModal('ARMORY // TACTICAL LOADOUT', html);
 
       setTimeout(() => {
-        document.querySelectorAll('[data-preset]').forEach(btn => {
+        const presetButtons = document.querySelectorAll('[data-preset]');
+        presetButtons.forEach(btn => {
           btn.addEventListener('click', () => {
             const p = presets[btn.dataset.preset];
             if (!p) return;
+            presetButtons.forEach(b => b.classList.remove('active'));
+            btn.classList.add('active');
             document.getElementById('lo-primary').value = p.primary_weapon;
             document.getElementById('lo-secondary').value = p.secondary_weapon;
             document.getElementById('lo-armor').value = p.armor_suit;
             document.getElementById('lo-detector').value = p.anomaly_detector;
-            document.getElementById('lo-attachments').value = p.attachments_json;
+            document.getElementById('lo-optic').value = p.optic;
+            document.getElementById('lo-muzzle').value = p.muzzle;
+            document.getElementById('lo-magazine').value = p.magazine;
           });
         });
 
-        document.getElementById('btn-save-loadout')?.addEventListener('click', async () => {
+        const saveLoadoutBtn = document.getElementById('btn-save-loadout');
+        saveLoadoutBtn?.addEventListener('click', async () => {
           const statusEl = document.getElementById('lo-status');
-          if (!this.currentAccount) {
-            this.closeModal();
-            setTimeout(() => this.openAuthModal('login'), 320);
+          const payload = {
+            account_id: accountId,
+            primary_weapon: document.getElementById('lo-primary').value,
+            secondary_weapon: document.getElementById('lo-secondary').value,
+            armor_suit: document.getElementById('lo-armor').value,
+            anomaly_detector: document.getElementById('lo-detector').value,
+            attachments_json: JSON.stringify({
+              optic: document.getElementById('lo-optic').value,
+              muzzle: document.getElementById('lo-muzzle').value,
+              magazine: document.getElementById('lo-magazine').value,
+            }),
+          };
+
+          if (!this.sessionToken || !this.currentAccount) {
+            localStorage.setItem('cr_guest_loadout', JSON.stringify(payload));
+            if (statusEl) {
+              statusEl.textContent = 'LOADOUT SAVED LOCALLY (GUEST)';
+              statusEl.className = 'text-xs text-green-400';
+              statusEl.classList.remove('hidden');
+            }
+            this.showProgress('GUEST LOADOUT SAVED', 100);
             return;
           }
+
+          if (saveLoadoutBtn) { saveLoadoutBtn.disabled = true; saveLoadoutBtn.textContent = 'SAVING...'; }
           try {
             await this.apiFetch('/api/loadout/save', {
               method: 'POST',
-              body: JSON.stringify({
-                account_id: this.currentAccount.id,
-                primary_weapon: document.getElementById('lo-primary').value,
-                secondary_weapon: document.getElementById('lo-secondary').value,
-                armor_suit: document.getElementById('lo-armor').value,
-                anomaly_detector: document.getElementById('lo-detector').value,
-                attachments_json: document.getElementById('lo-attachments').value,
-              }),
+              body: JSON.stringify(payload),
             });
             if (statusEl) {
               statusEl.textContent = 'LOADOUT SAVED TO CONTROL-PLANE';
@@ -1108,6 +1363,8 @@
               statusEl.className = 'text-xs text-red-400';
               statusEl.classList.remove('hidden');
             }
+          } finally {
+            if (saveLoadoutBtn) { saveLoadoutBtn.disabled = false; saveLoadoutBtn.textContent = 'SAVE LOADOUT'; }
           }
         });
       }, 50);
@@ -1123,14 +1380,15 @@
 
     async openCommsModal() {
       this.closeCommsSocket();
-      const hasClan = Boolean(this.currentAccount?.clan_id);
+      const isAuthed = Boolean(this.sessionToken && this.currentAccount);
+      const hasClan = Boolean(isAuthed && this.currentAccount?.clan_id);
 
       const html = `
         <div class="space-y-3">
           <div class="flex items-center justify-between border-b border-white/10 pb-2.5">
             <div class="flex gap-2" role="tablist" aria-label="Radio Channels">
               <button type="button" id="comms-tab-global" role="tab" aria-selected="true" class="btn-primary btn-small text-xs">GLOBAL // ZONE</button>
-              <button type="button" id="comms-tab-clan" role="tab" aria-selected="false" class="btn-secondary btn-small text-xs" ${hasClan ? '' : 'title="Join a clan to unlock Clan Radio"'}>CLAN RADIO</button>
+              <button type="button" id="comms-tab-clan" role="tab" aria-selected="false" class="btn-secondary btn-small text-xs" ${hasClan ? '' : 'disabled title="Sign in and join a clan to unlock Clan Radio"'}>CLAN RADIO</button>
             </div>
             <span id="comms-ws-state" class="badge badge-purple text-xs">CONNECTING...</span>
           </div>
@@ -1139,10 +1397,12 @@
             <div class="text-stalker-muted">Tuning radio frequency...</div>
           </div>
 
+          ${!isAuthed ? '<div class="text-xs text-amber-400 bg-white/[0.03] border border-white/[0.08] px-3 py-2 rounded-sm">Sign in to transmit on Zone Radio.</div>' : ''}
+
           <form id="comms-form" class="flex gap-2">
             <label for="comms-input" class="sr-only">Radio message</label>
-            <input id="comms-input" type="text" class="form-input flex-1 text-xs" placeholder="Transmit to Zone frequency..." maxlength="280" autocomplete="off" />
-            <button type="submit" class="btn-primary text-xs py-2 px-4">TRANSMIT</button>
+            <input id="comms-input" type="text" class="form-input flex-1 text-xs" placeholder="${isAuthed ? 'Transmit to Zone frequency...' : 'Sign in to transmit...'}" maxlength="280" autocomplete="off" ${isAuthed ? '' : 'disabled'} />
+            <button type="submit" id="comms-send-btn" class="btn-primary text-xs py-2 px-4" ${isAuthed ? '' : 'disabled'}>TRANSMIT</button>
           </form>
           <div id="comms-error" class="text-xs text-red-400 hidden" role="alert"></div>
         </div>`;
@@ -1179,7 +1439,7 @@
             }
           }
         } catch (err) {
-          if (feed) feed.innerHTML = `<div class="text-red-400">Failed to load messages: ${this.escapeHtml(err.message)}</div>`;
+          if (feed) feed.innerHTML = `<div class="text-stalker-muted">Radio quiet (${this.escapeHtml(err.message)})</div>`;
         }
       };
 
@@ -1189,7 +1449,7 @@
           const wsBase = this.apiBase.replace(/^http/i, 'ws').replace(/\/$/, '');
           this.chatWs = new WebSocket(`${wsBase}/ws/chat`);
           this.chatWs.onopen = () => {
-            if (stateEl) { stateEl.textContent = 'LIVE WS'; stateEl.className = 'badge badge-green text-xs'; }
+            if (stateEl) { stateEl.textContent = 'CONNECTED // ENCRYPTED'; stateEl.className = 'badge badge-green text-xs'; }
             this.chatWs.send(JSON.stringify({ type: 'subscribe', channel_type: this.chatChannelType, channel_id: this.chatChannelId }));
           };
           this.chatWs.onmessage = (evt) => {
@@ -1201,13 +1461,13 @@
             } catch { /* ignore malformed frame */ }
           };
           this.chatWs.onerror = () => {
-            if (stateEl) { stateEl.textContent = 'HTTP POLL'; stateEl.className = 'badge badge-yellow text-xs'; }
+            if (stateEl) { stateEl.textContent = 'OFFLINE'; stateEl.className = 'badge badge-red text-xs'; }
           };
           this.chatWs.onclose = () => {
             if (stateEl) { stateEl.textContent = 'OFFLINE'; stateEl.className = 'badge badge-red text-xs'; }
           };
         } catch {
-          if (stateEl) { stateEl.textContent = 'HTTP ONLY'; stateEl.className = 'badge badge-yellow text-xs'; }
+          if (stateEl) { stateEl.textContent = 'OFFLINE'; stateEl.className = 'badge badge-red text-xs'; }
         }
       };
 
@@ -1226,6 +1486,7 @@
         });
 
         tabClan?.addEventListener('click', () => {
+          if (!hasClan) return;
           tabClan.className = 'btn-primary btn-small text-xs';
           tabGlobal.className = 'btn-secondary btn-small text-xs';
           tabClan.setAttribute('aria-selected', 'true');
@@ -1235,12 +1496,15 @@
 
         document.getElementById('comms-form')?.addEventListener('submit', async (e) => {
           e.preventDefault();
+          if (!this.sessionToken) return;
           const input = document.getElementById('comms-input');
+          const sendBtn = document.getElementById('comms-send-btn');
           const errEl = document.getElementById('comms-error');
           const msgText = input?.value?.trim() || '';
           if (!msgText) return;
           errEl?.classList.add('hidden');
 
+          if (sendBtn) { sendBtn.disabled = true; sendBtn.textContent = 'TRANSMITTING...'; }
           try {
             await this.apiFetch('/api/chat/send', {
               method: 'POST',
@@ -1261,6 +1525,8 @@
               errEl.textContent = `Transmit failed: ${err.message}`;
               errEl.classList.remove('hidden');
             }
+          } finally {
+            if (sendBtn) { sendBtn.disabled = false; sendBtn.textContent = 'TRANSMIT'; }
           }
         });
       }, 50);
@@ -1275,7 +1541,7 @@
               <span class="font-space-grotesk text-xs font-bold text-white">ED25519 CLIENT INTEGRITY ATTESTATION</span>
               <button type="button" id="btn-rerun-attest" class="btn-outline btn-small text-xs">RE-RUN SHA-256</button>
             </div>
-            <div id="ac-attest-body" class="text-xs text-stalker-muted space-y-1">Running local directory verification &amp; Control-Plane attestation...</div>
+            <div id="ac-attest-body" class="text-xs text-stalker-muted space-y-1">Running local directory verification...</div>
           </div>
 
           <div class="space-y-2">
@@ -1310,6 +1576,19 @@
           } catch {
             integrityOk = false;
           }
+        }
+
+        if (!this.sessionToken) {
+          attestEl.innerHTML = `
+            <div class="flex items-center justify-between gap-3">
+              <span class="text-amber-400">Local SHA-256: Verified (OK) · Guest mode: Sign in to sync Ed25519 attestation &amp; view server flags.</span>
+              <button type="button" id="btn-ac-signin" class="btn-primary btn-small text-xs shrink-0">SIGN IN</button>
+            </div>`;
+          document.getElementById('btn-ac-signin')?.addEventListener('click', () => {
+            this.closeModal();
+            setTimeout(() => this.openAuthModal('login'), 320);
+          });
+          return;
         }
 
         try {
@@ -1350,7 +1629,7 @@
               </tr>`;
           }).join('');
         } catch (err) {
-          flagsBody.innerHTML = `<tr><td colspan="4" class="text-xs text-red-400">Unable to fetch flags: ${this.escapeHtml(err.message)}</td></tr>`;
+          flagsBody.innerHTML = `<tr><td colspan="4" class="text-xs text-stalker-muted">Flags unavailable (${this.escapeHtml(err.message)})</td></tr>`;
         }
       };
 

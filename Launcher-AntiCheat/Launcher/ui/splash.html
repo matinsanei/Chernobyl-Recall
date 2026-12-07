@@ -3,12 +3,7 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>CHERNOBYL: RECALL // INITIALIZING</title>
-  <link rel="preconnect" href="https://fonts.googleapis.com" />
-  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
-  <link href="https://fonts.googleapis.com/css2?family=Space+Grotesk:wght@400;500;600;700&family=Unbounded:wght@700;900&display=swap" rel="stylesheet" />
-  <link rel="stylesheet" href="https://cdn.jsdelivr.net/gh/velvetyne/Commune-Nuit-Debout@master/fonts/webfonts/Solide_Mirage-Etroit_web.css" />
-  <link rel="stylesheet" href="https://cdn.jsdelivr.net/gh/playbeing/dinish@main/webfonts/dinish.css" />
+  <title>CHORNOBYL: RECALL // INITIALIZING</title>
   <style>
     @font-face {
       font-family: 'Rogenz';
@@ -42,13 +37,19 @@
 
     .splash-bg {
       position: fixed;
-      inset: 0;
-      background:
-        radial-gradient(circle at 50% 42%, rgba(115, 3, 247, 0.16) 0%, rgba(9, 9, 13, 0.94) 68%),
-        url('assets/wallpaper.jpg') center center / cover no-repeat;
-      filter: brightness(0.42) contrast(1.15);
+      inset: -4%;
+      background: url('assets/wallpaper.jpg') center center / cover no-repeat;
+      filter: brightness(0.45) contrast(1.12);
       animation: kenburns 8s ease-out forwards;
       z-index: 0;
+    }
+
+    .splash-vignette {
+      position: fixed;
+      inset: 0;
+      background: radial-gradient(circle at 50% 42%, rgba(115, 3, 247, 0.14) 0%, rgba(9, 9, 13, 0.72) 52%, #09090D 88%);
+      z-index: 1;
+      pointer-events: none;
     }
 
     @keyframes kenburns {
@@ -60,18 +61,61 @@
       position: fixed;
       inset: 0;
       pointer-events: none;
-      z-index: 1;
+      z-index: 2;
     }
 
     .splash-shell {
       position: relative;
-      z-index: 2;
+      z-index: 3;
       display: flex;
       flex-direction: column;
       align-items: center;
       text-align: center;
-      width: min(460px, 88vw);
-      animation: fadeUp 0.6s cubic-bezier(0.16, 1, 0.3, 1) forwards;
+      width: min(500px, 88vw);
+      padding: 28px 32px;
+      background: rgba(9, 9, 13, 0.65);
+      border: 1px solid rgba(255, 255, 255, 0.08);
+      backdrop-filter: blur(12px);
+      animation: fadeUp 0.55s cubic-bezier(0.16, 1, 0.3, 1) forwards;
+    }
+
+    body.fade-out {
+      opacity: 0;
+      transition: opacity 0.25s ease;
+    }
+
+    @media (prefers-reduced-motion: reduce) {
+      .splash-bg, .splash-shell { animation: none !important; }
+    }
+
+    .boot-steps {
+      width: 100%;
+      display: flex;
+      flex-direction: column;
+      gap: 6px;
+      margin-bottom: 18px;
+      text-align: left;
+      font-family: ui-monospace, 'Space Grotesk', monospace;
+      font-size: 0.72rem;
+      letter-spacing: 0.06em;
+    }
+
+    .boot-step {
+      display: flex;
+      justify-content: space-between;
+      color: #71717A;
+      transition: color 0.2s ease;
+    }
+
+    .boot-step.active { color: #E4E4E7; }
+    .boot-step.done { color: #C084FC; }
+
+    .splash-footer {
+      margin-top: 16px;
+      font-family: ui-monospace, monospace;
+      font-size: 0.68rem;
+      letter-spacing: 0.1em;
+      color: #71717A;
     }
 
     @keyframes fadeUp {
@@ -164,31 +208,41 @@
 </head>
 <body>
   <div class="splash-bg"></div>
+  <div class="splash-vignette"></div>
   <canvas id="splash-snow" aria-hidden="true"></canvas>
 
   <main class="splash-shell">
-    <img src="assets/logo.png" alt="Chernobyl: Recall" class="splash-logo" />
+    <img src="assets/logo.png" alt="Chornobyl: Recall" class="splash-logo" />
 
     <div class="brand-lockup">
-      <span class="brand-chernobyl">CHERNOBYL</span>
+      <span class="brand-chernobyl">CHORNOBYL</span>
       <span class="brand-recall">RECALL</span>
     </div>
 
     <div class="splash-sub">UE 5.5.4 // 100-PLAYER ZONE PROTOCOL</div>
 
+    <div class="boot-steps">
+      <div class="boot-step" id="step-1"><span>01 // MOUNTING UE4SS 5.5.4 HOOKS</span><span class="step-state">WAIT</span></div>
+      <div class="boot-step" id="step-2"><span>02 // VERIFYING SHA-256 INTEGRITY</span><span class="step-state">WAIT</span></div>
+      <div class="boot-step" id="step-3"><span>03 // SYNCING CONTROL-PLANE (60HZ)</span><span class="step-state">WAIT</span></div>
+    </div>
+
     <div class="progress-box">
       <div class="progress-meta">
-        <span id="stage-label">INITIALIZING ANTI-CHEAT BRIDGE...</span>
+        <span id="stage-label">INITIALIZING SESSION BRIDGE...</span>
         <span id="stage-pct" class="progress-pct">0%</span>
       </div>
       <div class="progress-track">
         <div id="stage-bar" class="progress-fill"></div>
       </div>
     </div>
+
+    <div class="splash-footer">v0.1.0.60HZ // CHORNOBYL-RECALL</div>
   </main>
 
   <script>
     (() => {
+      const reducedMotion = window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
       const canvas = document.getElementById('splash-snow');
       const ctx = canvas.getContext('2d');
       const flakes = Array.from({ length: 36 }, () => ({
@@ -202,7 +256,7 @@
       resize();
       function draw() {
         ctx.clearRect(0, 0, canvas.width, canvas.height);
-        ctx.fillStyle = 'rgba(255, 255, 255, 0.42)';
+        ctx.fillStyle = 'rgba(255, 255, 255, 0.35)';
         for (const f of flakes) {
           ctx.beginPath();
           ctx.arc(f.x, f.y, f.r, 0, Math.PI * 2);
@@ -210,15 +264,15 @@
           f.y += f.v;
           if (f.y > canvas.height) { f.y = -4; f.x = Math.random() * canvas.width; }
         }
-        requestAnimationFrame(draw);
+        if (!reducedMotion) requestAnimationFrame(draw);
       }
-      requestAnimationFrame(draw);
+      if (!reducedMotion) requestAnimationFrame(draw);
 
       const stages = [
-        { pct: 24, text: 'INITIALIZING RING-0 SESSION BRIDGE...' },
-        { pct: 52, text: 'VERIFYING .CHCOL BVH COLLISION MAPS...' },
-        { pct: 78, text: 'POLLING 60HZ MASTER SERVER NODES...' },
-        { pct: 100, text: 'SYSTEMS READY' },
+        { pct: 30, text: 'MOUNTING UE4SS 5.5.4 HOOKS...', stepId: 'step-1' },
+        { pct: 68, text: 'VERIFYING USER-MODE SHA-256 INTEGRITY...', stepId: 'step-2' },
+        { pct: 92, text: 'SYNCING 60HZ CONTROL-PLANE...', stepId: 'step-3' },
+        { pct: 100, text: 'SYSTEMS READY', stepId: null },
       ];
       const label = document.getElementById('stage-label');
       const pctEl = document.getElementById('stage-pct');
@@ -231,12 +285,28 @@
           label.textContent = s.text;
           pctEl.textContent = s.pct + '%';
           bar.style.width = s.pct + '%';
-          setTimeout(step, idx === stages.length ? 420 : 520);
+          if (idx > 1 && stages[idx - 2].stepId) {
+            const prev = document.getElementById(stages[idx - 2].stepId);
+            if (prev) {
+              prev.classList.remove('active');
+              prev.classList.add('done');
+              prev.querySelector('.step-state').textContent = 'OK';
+            }
+          }
+          if (s.stepId) {
+            const cur = document.getElementById(s.stepId);
+            if (cur) {
+              cur.classList.add('active');
+              cur.querySelector('.step-state').textContent = '...';
+            }
+          }
+          setTimeout(step, idx === stages.length ? 360 : 480);
         } else {
-          window.parent.postMessage('splash_complete', '*');
+          document.body.classList.add('fade-out');
+          setTimeout(() => window.parent.postMessage('splash_complete', '*'), 250);
         }
       }
-      setTimeout(step, 280);
+      setTimeout(step, 220);
     })();
   </script>
 </body>
