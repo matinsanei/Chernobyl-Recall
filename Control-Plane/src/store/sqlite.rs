@@ -6,8 +6,8 @@ use tracing::info;
 
 use super::{ControlPlaneStore, NewBan, StoreError};
 use crate::models::{
-    Account, BanCheckResult, ChatMessagePayload, FormedMatch, GameServerInstance, Loadout,
-    MatchAssignment, MatchResultPayload, MatchTicket,
+    Account, AntiCheatFlag, BanCheckResult, ChatMessagePayload, Clan, FormedMatch,
+    GameServerInstance, Loadout, MatchAssignment, MatchResultPayload, MatchTicket,
 };
 
 #[derive(Clone)]
@@ -143,12 +143,53 @@ impl SqliteStore {
                 recorded_at TEXT NOT NULL
             );
 
+            CREATE TABLE IF NOT EXISTS clans (
+                id TEXT PRIMARY KEY,
+                name TEXT UNIQUE NOT NULL,
+                tag TEXT UNIQUE NOT NULL,
+                owner_account_id TEXT NOT NULL,
+                faction TEXT NOT NULL DEFAULT 'Loners',
+                server_host TEXT NOT NULL DEFAULT '127.0.0.1',
+                server_port INTEGER NOT NULL DEFAULT 7777,
+                server_region TEXT NOT NULL DEFAULT 'EU_CENTRAL',
+                game_mode TEXT NOT NULL DEFAULT 'FIVEM_BR',
+                max_players INTEGER NOT NULL DEFAULT 60,
+                current_players INTEGER NOT NULL DEFAULT 0,
+                ping_ms INTEGER NOT NULL DEFAULT 32,
+                status TEXT NOT NULL DEFAULT 'ONLINE',
+                ed25519_pubkey TEXT NOT NULL DEFAULT '',
+                created_at TEXT NOT NULL
+            );
+
+            CREATE TABLE IF NOT EXISTS clan_members (
+                account_id TEXT PRIMARY KEY,
+                clan_id TEXT NOT NULL,
+                role TEXT NOT NULL DEFAULT 'MEMBER',
+                joined_at TEXT NOT NULL,
+                FOREIGN KEY (clan_id) REFERENCES clans(id) ON DELETE CASCADE,
+                FOREIGN KEY (account_id) REFERENCES accounts(id) ON DELETE CASCADE
+            );
+
+            CREATE TABLE IF NOT EXISTS anticheat_flags (
+                id TEXT PRIMARY KEY,
+                account_id TEXT NOT NULL,
+                lobby_id INTEGER NOT NULL DEFAULT 1,
+                reason TEXT NOT NULL,
+                severity TEXT NOT NULL DEFAULT 'MEDIUM',
+                details TEXT NOT NULL,
+                created_at TEXT NOT NULL
+            );
+
             CREATE INDEX IF NOT EXISTS idx_chat_channel ON chat_messages(channel_type, channel_id, timestamp);
             CREATE INDEX IF NOT EXISTS idx_bans_hwid ON bans(hwid, is_active);
             CREATE INDEX IF NOT EXISTS idx_bans_ip ON bans(ip_address, is_active);
             CREATE INDEX IF NOT EXISTS idx_servers_status ON game_servers(status, region);
-            CREATE INDEX IF NOT EXISTS idx_mm_region_mmr ON matchmaking_tickets(preferred_region, mmr, queued_at);",
+            CREATE INDEX IF NOT EXISTS idx_mm_region_mmr ON matchmaking_tickets(preferred_region, mmr, queued_at);
+            CREATE INDEX IF NOT EXISTS idx_ac_flags_created ON anticheat_flags(created_at DESC);",
         )?;
+
+        // Safe additive column migration for existing SQLite databases
+        let _ = conn.execute("ALTER TABLE accounts ADD COLUMN password_hash TEXT", []);
 
         let count: i64 = conn.query_row("SELECT count(*) FROM game_servers", [], |r| r.get(0))?;
         if count == 0 {
@@ -212,8 +253,11 @@ impl ControlPlaneStore for SqliteStore {
         let cs = callsign.to_string();
         self.run_blocking(move |conn| {
             let res = conn.query_row(
-                "SELECT id, callsign, faction, hwid, ip_address, mmr, rank_tier, created_at, is_banned
-                 FROM accounts WHERE callsign = ?1",
+                "SELECT a.id, a.callsign, a.faction, a.hwid, a.ip_address, a.mmr, a.rank_tier, a.created_at, a.is_banned, c.id, c.tag
+                 FROM accounts a
+                 LEFT JOIN clan_members cm ON cm.account_id = a.id
+                 LEFT JOIN clans c ON c.id = cm.clan_id
+                 WHERE a.callsign = ?1",
                 params![cs],
                 |row| {
                     Ok(Account {
@@ -226,6 +270,8 @@ impl ControlPlaneStore for SqliteStore {
                         rank_tier: row.get(6)?,
                         created_at: row.get(7)?,
                         is_banned: row.get::<_, i32>(8)? != 0,
+                        clan_id: row.get(9)?,
+                        clan_tag: row.get(10)?,
                     })
                 },
             );
@@ -251,8 +297,11 @@ impl ControlPlaneStore for SqliteStore {
         let ip = ip.to_string();
         self.run_blocking(move |conn| {
             let existing = conn.query_row(
-                "SELECT id, callsign, faction, hwid, ip_address, mmr, rank_tier, created_at, is_banned
-                 FROM accounts WHERE callsign = ?1",
+                "SELECT a.id, a.callsign, a.faction, a.hwid, a.ip_address, a.mmr, a.rank_tier, a.created_at, a.is_banned, c.id, c.tag
+                 FROM accounts a
+                 LEFT JOIN clan_members cm ON cm.account_id = a.id
+                 LEFT JOIN clans c ON c.id = cm.clan_id
+                 WHERE a.callsign = ?1",
                 params![callsign],
                 |row| {
                     Ok(Account {
@@ -265,6 +314,8 @@ impl ControlPlaneStore for SqliteStore {
                         rank_tier: row.get(6)?,
                         created_at: row.get(7)?,
                         is_banned: row.get::<_, i32>(8)? != 0,
+                        clan_id: row.get(9)?,
+                        clan_tag: row.get(10)?,
                     })
                 },
             );
@@ -306,6 +357,8 @@ impl ControlPlaneStore for SqliteStore {
                         rank_tier: "Rookie".to_string(),
                         created_at: now,
                         is_banned: false,
+                        clan_id: None,
+                        clan_tag: None,
                     })
                 }
                 Err(e) => Err(e.into()),
@@ -788,6 +841,401 @@ impl ControlPlaneStore for SqliteStore {
                 ],
             )?;
             Ok(inserted > 0)
+        })
+        .await
+    }
+
+    async fn register_account(
+        &self,
+        callsign: &str,
+        password_hash: &str,
+        faction: &str,
+        hwid: &str,
+        ip: &str,
+    ) -> Result<Account, StoreError> {
+        let callsign = callsign.to_string();
+        let password_hash = password_hash.to_string();
+        let faction = faction.to_string();
+        let hwid = hwid.to_string();
+        let ip = ip.to_string();
+        self.run_blocking(move |conn| {
+            let new_id = uuid::Uuid::new_v4().to_string();
+            let now = chrono::Utc::now().to_rfc3339();
+            conn.execute(
+                "INSERT INTO accounts (id, callsign, password_hash, faction, hwid, ip_address, mmr, rank_tier, created_at, is_banned)
+                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, 1000, 'Rookie', ?7, 0)",
+                params![new_id, callsign, password_hash, faction, hwid, ip, now],
+            )?;
+            let loadout_id = uuid::Uuid::new_v4().to_string();
+            conn.execute(
+                "INSERT INTO loadouts (id, account_id, primary_weapon, secondary_weapon, armor_suit, anomaly_detector, attachments_json, updated_at)
+                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8)",
+                params![
+                    loadout_id,
+                    new_id,
+                    "AK-74M Tactical",
+                    "Makarov PM Silenced",
+                    "Sunrise Stalker Suit",
+                    "Echo Anomaly Detector",
+                    "{\"optic\": \"Holographic Sight\", \"magazine\": \"60-Round Dual Drum\", \"muzzle\": \"Tactical Suppressor\"}",
+                    now
+                ],
+            )?;
+            Ok(Account {
+                id: new_id,
+                callsign,
+                faction,
+                hwid,
+                ip_address: ip,
+                mmr: 1000,
+                rank_tier: "Rookie".to_string(),
+                created_at: now,
+                is_banned: false,
+                clan_id: None,
+                clan_tag: None,
+            })
+        })
+        .await
+    }
+
+    async fn authenticate_account(
+        &self,
+        callsign: &str,
+    ) -> Result<Option<(Account, Option<String>)>, StoreError> {
+        let cs = callsign.to_string();
+        self.run_blocking(move |conn| {
+            let res = conn.query_row(
+                "SELECT a.id, a.callsign, a.faction, a.hwid, a.ip_address, a.mmr, a.rank_tier, a.created_at, a.is_banned, c.id, c.tag, a.password_hash
+                 FROM accounts a
+                 LEFT JOIN clan_members cm ON cm.account_id = a.id
+                 LEFT JOIN clans c ON c.id = cm.clan_id
+                 WHERE a.callsign = ?1",
+                params![cs],
+                |row| {
+                    Ok((
+                        Account {
+                            id: row.get(0)?,
+                            callsign: row.get(1)?,
+                            faction: row.get(2)?,
+                            hwid: row.get(3)?,
+                            ip_address: row.get(4)?,
+                            mmr: row.get(5)?,
+                            rank_tier: row.get(6)?,
+                            created_at: row.get(7)?,
+                            is_banned: row.get::<_, i32>(8)? != 0,
+                            clan_id: row.get(9)?,
+                            clan_tag: row.get(10)?,
+                        },
+                        row.get::<_, Option<String>>(11)?,
+                    ))
+                },
+            );
+            match res {
+                Ok(pair) => Ok(Some(pair)),
+                Err(rusqlite::Error::QueryReturnedNoRows) => Ok(None),
+                Err(e) => Err(e.into()),
+            }
+        })
+        .await
+    }
+
+    async fn get_account_by_id(&self, account_id: &str) -> Result<Option<Account>, StoreError> {
+        let id = account_id.to_string();
+        self.run_blocking(move |conn| {
+            let res = conn.query_row(
+                "SELECT a.id, a.callsign, a.faction, a.hwid, a.ip_address, a.mmr, a.rank_tier, a.created_at, a.is_banned, c.id, c.tag
+                 FROM accounts a
+                 LEFT JOIN clan_members cm ON cm.account_id = a.id
+                 LEFT JOIN clans c ON c.id = cm.clan_id
+                 WHERE a.id = ?1",
+                params![id],
+                |row| {
+                    Ok(Account {
+                        id: row.get(0)?,
+                        callsign: row.get(1)?,
+                        faction: row.get(2)?,
+                        hwid: row.get(3)?,
+                        ip_address: row.get(4)?,
+                        mmr: row.get(5)?,
+                        rank_tier: row.get(6)?,
+                        created_at: row.get(7)?,
+                        is_banned: row.get::<_, i32>(8)? != 0,
+                        clan_id: row.get(9)?,
+                        clan_tag: row.get(10)?,
+                    })
+                },
+            );
+            match res {
+                Ok(acc) => Ok(Some(acc)),
+                Err(rusqlite::Error::QueryReturnedNoRows) => Ok(None),
+                Err(e) => Err(e.into()),
+            }
+        })
+        .await
+    }
+
+    async fn create_clan(
+        &self,
+        name: &str,
+        tag: &str,
+        owner_account_id: &str,
+        faction: &str,
+        server_host: &str,
+        server_port: u16,
+        server_region: &str,
+        game_mode: &str,
+        ed25519_pubkey: &str,
+    ) -> Result<Clan, StoreError> {
+        let name = name.to_string();
+        let tag = tag.to_uppercase();
+        let owner = owner_account_id.to_string();
+        let faction = faction.to_string();
+        let host = server_host.to_string();
+        let region = server_region.to_string();
+        let mode = game_mode.to_string();
+        let pubkey = ed25519_pubkey.to_string();
+        self.run_blocking(move |conn| {
+            let clan_id = format!("clan-{}", uuid::Uuid::new_v4());
+            let now = chrono::Utc::now().to_rfc3339();
+            let tx = conn.transaction()?;
+            tx.execute(
+                "INSERT INTO clans (id, name, tag, owner_account_id, faction, server_host, server_port, server_region, game_mode, max_players, current_players, ping_ms, status, ed25519_pubkey, created_at)
+                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, 60, 0, 32, 'ONLINE', ?10, ?11)",
+                params![clan_id, name, tag, owner, faction, host, server_port as i64, region, mode, pubkey, now],
+            )?;
+            tx.execute(
+                "INSERT OR REPLACE INTO clan_members (account_id, clan_id, role, joined_at)
+                 VALUES (?1, ?2, 'LEADER', ?3)",
+                params![owner, clan_id, now],
+            )?;
+            tx.commit()?;
+            Ok(Clan {
+                id: clan_id,
+                name,
+                tag,
+                owner_account_id: owner,
+                faction,
+                server_host: host,
+                server_port,
+                server_region: region,
+                game_mode: mode,
+                max_players: 60,
+                current_players: 0,
+                ping_ms: 32,
+                status: "ONLINE".to_string(),
+                ed25519_pubkey: pubkey,
+                member_count: 1,
+                created_at: now,
+            })
+        })
+        .await
+    }
+
+    async fn list_clans(&self) -> Result<Vec<Clan>, StoreError> {
+        self.run_blocking(|conn| {
+            let mut stmt = conn.prepare(
+                "SELECT c.id, c.name, c.tag, c.owner_account_id, c.faction, c.server_host, c.server_port,
+                        c.server_region, c.game_mode, c.max_players, c.current_players, c.ping_ms, c.status,
+                        c.ed25519_pubkey,
+                        (SELECT COUNT(*) FROM clan_members cm WHERE cm.clan_id = c.id) AS member_count,
+                        c.created_at
+                 FROM clans c
+                 ORDER BY c.current_players DESC, member_count DESC",
+            )?;
+            let rows = stmt.query_map([], |row| {
+                Ok(Clan {
+                    id: row.get(0)?,
+                    name: row.get(1)?,
+                    tag: row.get(2)?,
+                    owner_account_id: row.get(3)?,
+                    faction: row.get(4)?,
+                    server_host: row.get(5)?,
+                    server_port: row.get::<_, i64>(6)? as u16,
+                    server_region: row.get(7)?,
+                    game_mode: row.get(8)?,
+                    max_players: row.get::<_, i64>(9)? as u32,
+                    current_players: row.get::<_, i64>(10)? as u32,
+                    ping_ms: row.get::<_, i64>(11)? as u32,
+                    status: row.get(12)?,
+                    ed25519_pubkey: row.get(13)?,
+                    member_count: row.get::<_, i64>(14)? as u32,
+                    created_at: row.get(15)?,
+                })
+            })?;
+            let mut out = Vec::new();
+            for r in rows {
+                out.push(r?);
+            }
+            Ok(out)
+        })
+        .await
+    }
+
+    async fn join_clan(&self, clan_id: &str, account_id: &str) -> Result<Clan, StoreError> {
+        let cid = clan_id.to_string();
+        let aid = account_id.to_string();
+        self.run_blocking(move |conn| {
+            let now = chrono::Utc::now().to_rfc3339();
+            conn.execute(
+                "INSERT OR REPLACE INTO clan_members (account_id, clan_id, role, joined_at)
+                 VALUES (?1, ?2, 'MEMBER', ?3)",
+                params![aid, cid, now],
+            )?;
+            let clan = conn.query_row(
+                "SELECT c.id, c.name, c.tag, c.owner_account_id, c.faction, c.server_host, c.server_port,
+                        c.server_region, c.game_mode, c.max_players, c.current_players, c.ping_ms, c.status,
+                        c.ed25519_pubkey,
+                        (SELECT COUNT(*) FROM clan_members cm WHERE cm.clan_id = c.id) AS member_count,
+                        c.created_at
+                 FROM clans c WHERE c.id = ?1",
+                params![cid],
+                |row| {
+                    Ok(Clan {
+                        id: row.get(0)?,
+                        name: row.get(1)?,
+                        tag: row.get(2)?,
+                        owner_account_id: row.get(3)?,
+                        faction: row.get(4)?,
+                        server_host: row.get(5)?,
+                        server_port: row.get::<_, i64>(6)? as u16,
+                        server_region: row.get(7)?,
+                        game_mode: row.get(8)?,
+                        max_players: row.get::<_, i64>(9)? as u32,
+                        current_players: row.get::<_, i64>(10)? as u32,
+                        ping_ms: row.get::<_, i64>(11)? as u32,
+                        status: row.get(12)?,
+                        ed25519_pubkey: row.get(13)?,
+                        member_count: row.get::<_, i64>(14)? as u32,
+                        created_at: row.get(15)?,
+                    })
+                },
+            )?;
+            Ok(clan)
+        })
+        .await
+    }
+
+    async fn leave_clan(&self, account_id: &str) -> Result<bool, StoreError> {
+        let aid = account_id.to_string();
+        self.run_blocking(move |conn| {
+            let deleted = conn.execute(
+                "DELETE FROM clan_members WHERE account_id = ?1",
+                params![aid],
+            )?;
+            Ok(deleted > 0)
+        })
+        .await
+    }
+
+    async fn update_clan_server_heartbeat(
+        &self,
+        clan_id: &str,
+        owner_account_id: &str,
+        host: &str,
+        port: u16,
+        game_mode: &str,
+        current_players: u32,
+        max_players: u32,
+    ) -> Result<Clan, StoreError> {
+        let cid = clan_id.to_string();
+        let owner = owner_account_id.to_string();
+        let host = host.to_string();
+        let mode = game_mode.to_string();
+        self.run_blocking(move |conn| {
+            let updated = conn.execute(
+                "UPDATE clans
+                 SET server_host = ?1, server_port = ?2, game_mode = ?3,
+                     status = 'ONLINE', current_players = ?4, max_players = ?5
+                 WHERE id = ?6 AND owner_account_id = ?7",
+                params![host, port as i64, mode, current_players as i64, max_players as i64, cid, owner],
+            )?;
+            if updated == 0 {
+                return Err(StoreError("Clan not found or not owned by caller".to_string()));
+            }
+            let clan = conn.query_row(
+                "SELECT c.id, c.name, c.tag, c.owner_account_id, c.faction, c.server_host, c.server_port,
+                        c.server_region, c.game_mode, c.max_players, c.current_players, c.ping_ms, c.status,
+                        c.ed25519_pubkey,
+                        (SELECT COUNT(*) FROM clan_members cm WHERE cm.clan_id = c.id) AS member_count,
+                        c.created_at
+                 FROM clans c WHERE c.id = ?1",
+                params![cid],
+                |row| {
+                    Ok(Clan {
+                        id: row.get(0)?,
+                        name: row.get(1)?,
+                        tag: row.get(2)?,
+                        owner_account_id: row.get(3)?,
+                        faction: row.get(4)?,
+                        server_host: row.get(5)?,
+                        server_port: row.get::<_, i64>(6)? as u16,
+                        server_region: row.get(7)?,
+                        game_mode: row.get(8)?,
+                        max_players: row.get::<_, i64>(9)? as u32,
+                        current_players: row.get::<_, i64>(10)? as u32,
+                        ping_ms: row.get::<_, i64>(11)? as u32,
+                        status: row.get(12)?,
+                        ed25519_pubkey: row.get(13)?,
+                        member_count: row.get::<_, i64>(14)? as u32,
+                        created_at: row.get(15)?,
+                    })
+                },
+            )?;
+            Ok(clan)
+        })
+        .await
+    }
+
+    async fn insert_anticheat_flag(
+        &self,
+        account_id: &str,
+        lobby_id: u32,
+        reason: &str,
+        severity: &str,
+        details: &str,
+    ) -> Result<String, StoreError> {
+        let id = format!("acf-{}", uuid::Uuid::new_v4());
+        let acc = account_id.to_string();
+        let reason = reason.to_string();
+        let sev = severity.to_string();
+        let det = details.to_string();
+        let ret = id.clone();
+        self.run_blocking(move |conn| {
+            let now = chrono::Utc::now().to_rfc3339();
+            conn.execute(
+                "INSERT INTO anticheat_flags (id, account_id, lobby_id, reason, severity, details, created_at)
+                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)",
+                params![id, acc, lobby_id as i64, reason, sev, det, now],
+            )?;
+            Ok(ret)
+        })
+        .await
+    }
+
+    async fn get_anticheat_flags(&self, limit: u32) -> Result<Vec<AntiCheatFlag>, StoreError> {
+        self.run_blocking(move |conn| {
+            let mut stmt = conn.prepare(
+                "SELECT id, account_id, lobby_id, reason, severity, details, created_at
+                 FROM anticheat_flags
+                 ORDER BY created_at DESC
+                 LIMIT ?1",
+            )?;
+            let rows = stmt.query_map(params![limit as i64], |row| {
+                Ok(AntiCheatFlag {
+                    id: row.get(0)?,
+                    account_id: row.get(1)?,
+                    lobby_id: row.get::<_, i64>(2)? as u32,
+                    reason: row.get(3)?,
+                    severity: row.get(4)?,
+                    details: row.get(5)?,
+                    created_at: row.get(6)?,
+                })
+            })?;
+            let mut out = Vec::new();
+            for r in rows {
+                out.push(r?);
+            }
+            Ok(out)
         })
         .await
     }

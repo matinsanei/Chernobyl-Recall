@@ -6,8 +6,8 @@ use std::fmt;
 use std::sync::Arc;
 
 use crate::models::{
-    Account, BanCheckResult, ChatMessagePayload, FormedMatch, GameServerInstance, Loadout,
-    MatchAssignment, MatchResultPayload, MatchTicket,
+    Account, AntiCheatFlag, BanCheckResult, ChatMessagePayload, Clan, FormedMatch,
+    GameServerInstance, Loadout, MatchAssignment, MatchResultPayload, MatchTicket,
 };
 
 #[derive(Debug)]
@@ -113,6 +113,59 @@ pub trait ControlPlaneStore: Send + Sync {
 
     /// Returns Ok(true) if newly recorded, Ok(false) if match_id was already recorded (idempotent).
     async fn submit_match_result(&self, result: &MatchResultPayload) -> Result<bool, StoreError>;
+
+    // Auth, Clans (1 dedicated server per clan), & Anti-Cheat flags
+    async fn register_account(
+        &self,
+        callsign: &str,
+        password_hash: &str,
+        faction: &str,
+        hwid: &str,
+        ip: &str,
+    ) -> Result<Account, StoreError>;
+    async fn authenticate_account(
+        &self,
+        callsign: &str,
+    ) -> Result<Option<(Account, Option<String>)>, StoreError>;
+    async fn get_account_by_id(&self, account_id: &str) -> Result<Option<Account>, StoreError>;
+
+    #[allow(clippy::too_many_arguments)]
+    async fn create_clan(
+        &self,
+        name: &str,
+        tag: &str,
+        owner_account_id: &str,
+        faction: &str,
+        server_host: &str,
+        server_port: u16,
+        server_region: &str,
+        game_mode: &str,
+        ed25519_pubkey: &str,
+    ) -> Result<Clan, StoreError>;
+    async fn list_clans(&self) -> Result<Vec<Clan>, StoreError>;
+    async fn join_clan(&self, clan_id: &str, account_id: &str) -> Result<Clan, StoreError>;
+    async fn leave_clan(&self, account_id: &str) -> Result<bool, StoreError>;
+    #[allow(clippy::too_many_arguments)]
+    async fn update_clan_server_heartbeat(
+        &self,
+        clan_id: &str,
+        owner_account_id: &str,
+        host: &str,
+        port: u16,
+        game_mode: &str,
+        current_players: u32,
+        max_players: u32,
+    ) -> Result<Clan, StoreError>;
+
+    async fn insert_anticheat_flag(
+        &self,
+        account_id: &str,
+        lobby_id: u32,
+        reason: &str,
+        severity: &str,
+        details: &str,
+    ) -> Result<String, StoreError>;
+    async fn get_anticheat_flags(&self, limit: u32) -> Result<Vec<AntiCheatFlag>, StoreError>;
 }
 
 pub type DynStore = Arc<dyn ControlPlaneStore>;
@@ -206,6 +259,86 @@ mod tests {
             .submit_match_result(&res)
             .await
             .expect("duplicate submit is idempotent"));
+
+        // 5. Auth registration & lookup
+        let reg = store
+            .register_account("Degtyarev", "$argon2id$hash", "Duty", "hwid-2", "10.0.0.2")
+            .await
+            .expect("register account");
+        assert_eq!(reg.callsign, "Degtyarev");
+        assert!(store
+            .register_account("Degtyarev", "$argon2id$hash", "Duty", "hwid-2", "10.0.0.2")
+            .await
+            .is_err());
+        let (auth_acc, hash) = store
+            .authenticate_account("Degtyarev")
+            .await
+            .expect("auth lookup")
+            .expect("account exists");
+        assert_eq!(auth_acc.id, reg.id);
+        assert_eq!(hash.as_deref(), Some("$argon2id$hash"));
+
+        // 6. Clan CRUD + Dedicated Server Heartbeat
+        let clan = store
+            .create_clan(
+                "Monolith Guard",
+                "MONO",
+                &reg.id,
+                "Monolith",
+                "192.168.1.50",
+                7788,
+                "EU_CENTRAL",
+                "FIVEM_BR",
+                "pubkey-placeholder",
+            )
+            .await
+            .expect("create clan");
+        assert_eq!(clan.tag, "MONO");
+        assert_eq!(clan.member_count, 1);
+
+        let reg_after = store
+            .get_account_by_id(&reg.id)
+            .await
+            .expect("get account")
+            .expect("exists");
+        assert_eq!(reg_after.clan_id.as_deref(), Some(clan.id.as_str()));
+        assert_eq!(reg_after.clan_tag.as_deref(), Some("MONO"));
+
+        let recruit = store
+            .register_account("Scar", "$argon2id$hash2", "Clear Sky", "hwid-3", "10.0.0.3")
+            .await
+            .expect("register recruit");
+        let joined = store.join_clan(&clan.id, &recruit.id).await.expect("join");
+        assert_eq!(joined.member_count, 2);
+        let updated = store
+            .update_clan_server_heartbeat(
+                &clan.id,
+                &reg.id,
+                "192.168.1.50",
+                7788,
+                "FIVEM_BR",
+                42,
+                100,
+            )
+            .await
+            .expect("heartbeat");
+        assert_eq!(updated.status, "ONLINE");
+        assert_eq!(updated.current_players, 42);
+        assert!(store.leave_clan(&recruit.id).await.expect("leave"));
+
+        let clans = store.list_clans().await.expect("list clans");
+        assert_eq!(clans.len(), 1);
+        assert_eq!(clans[0].member_count, 1);
+
+        // 7. Anti-Cheat flag persistence
+        let flag_id = store
+            .insert_anticheat_flag(&reg.id, 1, "SPEEDHACK", "HIGH", "delta=99m/s")
+            .await
+            .expect("insert ac flag");
+        assert!(!flag_id.is_empty());
+        let flags = store.get_anticheat_flags(10).await.expect("get ac flags");
+        assert_eq!(flags.len(), 1);
+        assert_eq!(flags[0].reason, "SPEEDHACK");
     }
 
     #[tokio::test]

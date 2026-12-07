@@ -7,8 +7,8 @@ use tracing::{error, info};
 
 use super::{ControlPlaneStore, NewBan, StoreError};
 use crate::models::{
-    Account, BanCheckResult, ChatMessagePayload, FormedMatch, GameServerInstance, Loadout,
-    MatchAssignment, MatchResultPayload, MatchTicket,
+    Account, AntiCheatFlag, BanCheckResult, ChatMessagePayload, Clan, FormedMatch,
+    GameServerInstance, Loadout, MatchAssignment, MatchResultPayload, MatchTicket,
 };
 
 #[derive(Clone)]
@@ -154,11 +154,49 @@ impl PostgresStore {
                     recorded_at TEXT NOT NULL
                 );
 
+                CREATE TABLE IF NOT EXISTS clans (
+                    id TEXT PRIMARY KEY,
+                    name TEXT UNIQUE NOT NULL,
+                    tag TEXT UNIQUE NOT NULL,
+                    owner_account_id TEXT NOT NULL,
+                    faction TEXT NOT NULL DEFAULT 'Loners',
+                    server_host TEXT NOT NULL DEFAULT '127.0.0.1',
+                    server_port INTEGER NOT NULL DEFAULT 7777,
+                    server_region TEXT NOT NULL DEFAULT 'EU_CENTRAL',
+                    game_mode TEXT NOT NULL DEFAULT 'FIVEM_BR',
+                    max_players INTEGER NOT NULL DEFAULT 60,
+                    current_players INTEGER NOT NULL DEFAULT 0,
+                    ping_ms INTEGER NOT NULL DEFAULT 32,
+                    status TEXT NOT NULL DEFAULT 'ONLINE',
+                    ed25519_pubkey TEXT NOT NULL DEFAULT '',
+                    created_at TEXT NOT NULL
+                );
+
+                CREATE TABLE IF NOT EXISTS clan_members (
+                    account_id TEXT PRIMARY KEY REFERENCES accounts(id) ON DELETE CASCADE,
+                    clan_id TEXT NOT NULL REFERENCES clans(id) ON DELETE CASCADE,
+                    role TEXT NOT NULL DEFAULT 'MEMBER',
+                    joined_at TEXT NOT NULL
+                );
+
+                CREATE TABLE IF NOT EXISTS anticheat_flags (
+                    id TEXT PRIMARY KEY,
+                    account_id TEXT NOT NULL,
+                    lobby_id INTEGER NOT NULL DEFAULT 1,
+                    reason TEXT NOT NULL,
+                    severity TEXT NOT NULL DEFAULT 'MEDIUM',
+                    details TEXT NOT NULL,
+                    created_at TEXT NOT NULL
+                );
+
+                ALTER TABLE accounts ADD COLUMN IF NOT EXISTS password_hash TEXT;
+
                 CREATE INDEX IF NOT EXISTS idx_pg_chat_channel ON chat_messages(channel_type, channel_id, timestamp);
                 CREATE INDEX IF NOT EXISTS idx_pg_bans_hwid ON bans(hwid, is_active);
                 CREATE INDEX IF NOT EXISTS idx_pg_bans_ip ON bans(ip_address, is_active);
                 CREATE INDEX IF NOT EXISTS idx_pg_servers_status ON game_servers(status, region);
-                CREATE INDEX IF NOT EXISTS idx_pg_mm_region_mmr ON matchmaking_tickets(preferred_region, mmr, queued_at);",
+                CREATE INDEX IF NOT EXISTS idx_pg_mm_region_mmr ON matchmaking_tickets(preferred_region, mmr, queued_at);
+                CREATE INDEX IF NOT EXISTS idx_pg_ac_flags_created ON anticheat_flags(created_at DESC);",
             )
             .await?;
         Ok(())
@@ -181,8 +219,11 @@ impl ControlPlaneStore for PostgresStore {
         let client = self.client().await?;
         let row = client
             .query_opt(
-                "SELECT id, callsign, faction, hwid, ip_address, mmr, rank_tier, created_at, is_banned
-                 FROM accounts WHERE callsign = $1",
+                "SELECT a.id, a.callsign, a.faction, a.hwid, a.ip_address, a.mmr, a.rank_tier, a.created_at, a.is_banned, c.id, c.tag
+                 FROM accounts a
+                 LEFT JOIN clan_members cm ON cm.account_id = a.id
+                 LEFT JOIN clans c ON c.id = cm.clan_id
+                 WHERE a.callsign = $1",
                 &[&callsign],
             )
             .await?;
@@ -197,6 +238,8 @@ impl ControlPlaneStore for PostgresStore {
             rank_tier: r.get(6),
             created_at: r.get(7),
             is_banned: r.get(8),
+            clan_id: r.get(9),
+            clan_tag: r.get(10),
         }))
     }
 
@@ -715,5 +758,378 @@ impl ControlPlaneStore for PostgresStore {
             )
             .await?;
         Ok(inserted > 0)
+    }
+
+    async fn register_account(
+        &self,
+        callsign: &str,
+        password_hash: &str,
+        faction: &str,
+        hwid: &str,
+        ip: &str,
+    ) -> Result<Account, StoreError> {
+        let client = self.client().await?;
+        let new_id = uuid::Uuid::new_v4().to_string();
+        let now = chrono::Utc::now().to_rfc3339();
+        client
+            .execute(
+                "INSERT INTO accounts (id, callsign, password_hash, faction, hwid, ip_address, mmr, rank_tier, created_at, is_banned)
+                 VALUES ($1, $2, $3, $4, $5, $6, 1000, 'Rookie', $7, FALSE)",
+                &[&new_id, &callsign, &password_hash, &faction, &hwid, &ip, &now],
+            )
+            .await?;
+
+        let loadout_id = uuid::Uuid::new_v4().to_string();
+        client
+            .execute(
+                "INSERT INTO loadouts (id, account_id, primary_weapon, secondary_weapon, armor_suit, anomaly_detector, attachments_json, updated_at)
+                 VALUES ($1, $2, $3, $4, $5, $6, $7, $8)",
+                &[
+                    &loadout_id,
+                    &new_id,
+                    &"AK-74M Tactical",
+                    &"Makarov PM Silenced",
+                    &"Sunrise Stalker Suit",
+                    &"Echo Anomaly Detector",
+                    &"{\"optic\": \"Holographic Sight\", \"magazine\": \"60-Round Dual Drum\", \"muzzle\": \"Tactical Suppressor\"}",
+                    &now,
+                ],
+            )
+            .await?;
+
+        Ok(Account {
+            id: new_id,
+            callsign: callsign.to_string(),
+            faction: faction.to_string(),
+            hwid: hwid.to_string(),
+            ip_address: ip.to_string(),
+            mmr: 1000,
+            rank_tier: "Rookie".to_string(),
+            created_at: now,
+            is_banned: false,
+            clan_id: None,
+            clan_tag: None,
+        })
+    }
+
+    async fn authenticate_account(
+        &self,
+        callsign: &str,
+    ) -> Result<Option<(Account, Option<String>)>, StoreError> {
+        let client = self.client().await?;
+        let row = client
+            .query_opt(
+                "SELECT a.id, a.callsign, a.faction, a.hwid, a.ip_address, a.mmr, a.rank_tier, a.created_at, a.is_banned, c.id, c.tag, a.password_hash
+                 FROM accounts a
+                 LEFT JOIN clan_members cm ON cm.account_id = a.id
+                 LEFT JOIN clans c ON c.id = cm.clan_id
+                 WHERE a.callsign = $1",
+                &[&callsign],
+            )
+            .await?;
+
+        Ok(row.map(|r| {
+            (
+                Account {
+                    id: r.get(0),
+                    callsign: r.get(1),
+                    faction: r.get(2),
+                    hwid: r.get(3),
+                    ip_address: r.get(4),
+                    mmr: r.get(5),
+                    rank_tier: r.get(6),
+                    created_at: r.get(7),
+                    is_banned: r.get(8),
+                    clan_id: r.get(9),
+                    clan_tag: r.get(10),
+                },
+                r.get(11),
+            )
+        }))
+    }
+
+    async fn get_account_by_id(&self, account_id: &str) -> Result<Option<Account>, StoreError> {
+        let client = self.client().await?;
+        let row = client
+            .query_opt(
+                "SELECT a.id, a.callsign, a.faction, a.hwid, a.ip_address, a.mmr, a.rank_tier, a.created_at, a.is_banned, c.id, c.tag
+                 FROM accounts a
+                 LEFT JOIN clan_members cm ON cm.account_id = a.id
+                 LEFT JOIN clans c ON c.id = cm.clan_id
+                 WHERE a.id = $1",
+                &[&account_id],
+            )
+            .await?;
+
+        Ok(row.map(|r| Account {
+            id: r.get(0),
+            callsign: r.get(1),
+            faction: r.get(2),
+            hwid: r.get(3),
+            ip_address: r.get(4),
+            mmr: r.get(5),
+            rank_tier: r.get(6),
+            created_at: r.get(7),
+            is_banned: r.get(8),
+            clan_id: r.get(9),
+            clan_tag: r.get(10),
+        }))
+    }
+
+    async fn create_clan(
+        &self,
+        name: &str,
+        tag: &str,
+        owner_account_id: &str,
+        faction: &str,
+        server_host: &str,
+        server_port: u16,
+        server_region: &str,
+        game_mode: &str,
+        ed25519_pubkey: &str,
+    ) -> Result<Clan, StoreError> {
+        let mut client = self.client().await?;
+        let tx = client.transaction().await?;
+        let clan_id = format!("clan-{}", uuid::Uuid::new_v4());
+        let tag_upper = tag.to_uppercase();
+        let now = chrono::Utc::now().to_rfc3339();
+        let port_i32 = i32::from(server_port);
+        tx.execute(
+            "INSERT INTO clans (id, name, tag, owner_account_id, faction, server_host, server_port, server_region, game_mode, max_players, current_players, ping_ms, status, ed25519_pubkey, created_at)
+             VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, 60, 0, 32, 'ONLINE', $10, $11)",
+            &[&clan_id, &name, &tag_upper, &owner_account_id, &faction, &server_host, &port_i32, &server_region, &game_mode, &ed25519_pubkey, &now],
+        )
+        .await?;
+        tx.execute(
+            "INSERT INTO clan_members (account_id, clan_id, role, joined_at)
+             VALUES ($1, $2, 'LEADER', $3)
+             ON CONFLICT (account_id) DO UPDATE SET clan_id = EXCLUDED.clan_id, role = 'LEADER', joined_at = EXCLUDED.joined_at",
+            &[&owner_account_id, &clan_id, &now],
+        )
+        .await?;
+        tx.commit().await?;
+        Ok(Clan {
+            id: clan_id,
+            name: name.to_string(),
+            tag: tag_upper,
+            owner_account_id: owner_account_id.to_string(),
+            faction: faction.to_string(),
+            server_host: server_host.to_string(),
+            server_port,
+            server_region: server_region.to_string(),
+            game_mode: game_mode.to_string(),
+            max_players: 60,
+            current_players: 0,
+            ping_ms: 32,
+            status: "ONLINE".to_string(),
+            ed25519_pubkey: ed25519_pubkey.to_string(),
+            member_count: 1,
+            created_at: now,
+        })
+    }
+
+    async fn list_clans(&self) -> Result<Vec<Clan>, StoreError> {
+        let client = self.client().await?;
+        let rows = client
+            .query(
+                "SELECT c.id, c.name, c.tag, c.owner_account_id, c.faction, c.server_host, c.server_port,
+                        c.server_region, c.game_mode, c.max_players, c.current_players, c.ping_ms, c.status,
+                        c.ed25519_pubkey,
+                        (SELECT COUNT(*) FROM clan_members cm WHERE cm.clan_id = c.id)::INT AS member_count,
+                        c.created_at
+                 FROM clans c
+                 ORDER BY c.current_players DESC, member_count DESC",
+                &[],
+            )
+            .await?;
+        Ok(rows
+            .into_iter()
+            .map(|r| Clan {
+                id: r.get(0),
+                name: r.get(1),
+                tag: r.get(2),
+                owner_account_id: r.get(3),
+                faction: r.get(4),
+                server_host: r.get(5),
+                server_port: r.get::<_, i32>(6) as u16,
+                server_region: r.get(7),
+                game_mode: r.get(8),
+                max_players: r.get::<_, i32>(9) as u32,
+                current_players: r.get::<_, i32>(10) as u32,
+                ping_ms: r.get::<_, i32>(11) as u32,
+                status: r.get(12),
+                ed25519_pubkey: r.get(13),
+                member_count: r.get::<_, i32>(14) as u32,
+                created_at: r.get(15),
+            })
+            .collect())
+    }
+
+    async fn join_clan(&self, clan_id: &str, account_id: &str) -> Result<Clan, StoreError> {
+        let client = self.client().await?;
+        let now = chrono::Utc::now().to_rfc3339();
+        client
+            .execute(
+                "INSERT INTO clan_members (account_id, clan_id, role, joined_at)
+                 VALUES ($1, $2, 'MEMBER', $3)
+                 ON CONFLICT (account_id) DO UPDATE SET clan_id = EXCLUDED.clan_id, role = 'MEMBER', joined_at = EXCLUDED.joined_at",
+                &[&account_id, &clan_id, &now],
+            )
+            .await?;
+        let r = client
+            .query_one(
+                "SELECT c.id, c.name, c.tag, c.owner_account_id, c.faction, c.server_host, c.server_port,
+                        c.server_region, c.game_mode, c.max_players, c.current_players, c.ping_ms, c.status,
+                        c.ed25519_pubkey,
+                        (SELECT COUNT(*) FROM clan_members cm WHERE cm.clan_id = c.id)::INT AS member_count,
+                        c.created_at
+                 FROM clans c WHERE c.id = $1",
+                &[&clan_id],
+            )
+            .await?;
+        Ok(Clan {
+            id: r.get(0),
+            name: r.get(1),
+            tag: r.get(2),
+            owner_account_id: r.get(3),
+            faction: r.get(4),
+            server_host: r.get(5),
+            server_port: r.get::<_, i32>(6) as u16,
+            server_region: r.get(7),
+            game_mode: r.get(8),
+            max_players: r.get::<_, i32>(9) as u32,
+            current_players: r.get::<_, i32>(10) as u32,
+            ping_ms: r.get::<_, i32>(11) as u32,
+            status: r.get(12),
+            ed25519_pubkey: r.get(13),
+            member_count: r.get::<_, i32>(14) as u32,
+            created_at: r.get(15),
+        })
+    }
+
+    async fn leave_clan(&self, account_id: &str) -> Result<bool, StoreError> {
+        let client = self.client().await?;
+        let deleted = client
+            .execute(
+                "DELETE FROM clan_members WHERE account_id = $1",
+                &[&account_id],
+            )
+            .await?;
+        Ok(deleted > 0)
+    }
+
+    async fn update_clan_server_heartbeat(
+        &self,
+        clan_id: &str,
+        owner_account_id: &str,
+        host: &str,
+        port: u16,
+        game_mode: &str,
+        current_players: u32,
+        max_players: u32,
+    ) -> Result<Clan, StoreError> {
+        let client = self.client().await?;
+        let port_i32 = i32::from(port);
+        let online_i32 = current_players as i32;
+        let max_i32 = max_players as i32;
+        let updated = client
+            .execute(
+                "UPDATE clans
+                 SET server_host = $1, server_port = $2, game_mode = $3,
+                     status = 'ONLINE', current_players = $4, max_players = $5
+                 WHERE id = $6 AND owner_account_id = $7",
+                &[
+                    &host,
+                    &port_i32,
+                    &game_mode,
+                    &online_i32,
+                    &max_i32,
+                    &clan_id,
+                    &owner_account_id,
+                ],
+            )
+            .await?;
+        if updated == 0 {
+            return Err(StoreError(
+                "Clan not found or not owned by caller".to_string(),
+            ));
+        }
+        let r = client
+            .query_one(
+                "SELECT c.id, c.name, c.tag, c.owner_account_id, c.faction, c.server_host, c.server_port,
+                        c.server_region, c.game_mode, c.max_players, c.current_players, c.ping_ms, c.status,
+                        c.ed25519_pubkey,
+                        (SELECT COUNT(*) FROM clan_members cm WHERE cm.clan_id = c.id)::INT AS member_count,
+                        c.created_at
+                 FROM clans c WHERE c.id = $1",
+                &[&clan_id],
+            )
+            .await?;
+        Ok(Clan {
+            id: r.get(0),
+            name: r.get(1),
+            tag: r.get(2),
+            owner_account_id: r.get(3),
+            faction: r.get(4),
+            server_host: r.get(5),
+            server_port: r.get::<_, i32>(6) as u16,
+            server_region: r.get(7),
+            game_mode: r.get(8),
+            max_players: r.get::<_, i32>(9) as u32,
+            current_players: r.get::<_, i32>(10) as u32,
+            ping_ms: r.get::<_, i32>(11) as u32,
+            status: r.get(12),
+            ed25519_pubkey: r.get(13),
+            member_count: r.get::<_, i32>(14) as u32,
+            created_at: r.get(15),
+        })
+    }
+
+    async fn insert_anticheat_flag(
+        &self,
+        account_id: &str,
+        lobby_id: u32,
+        reason: &str,
+        severity: &str,
+        details: &str,
+    ) -> Result<String, StoreError> {
+        let client = self.client().await?;
+        let id = format!("acf-{}", uuid::Uuid::new_v4());
+        let now = chrono::Utc::now().to_rfc3339();
+        let lob_i32 = lobby_id as i32;
+        client
+            .execute(
+                "INSERT INTO anticheat_flags (id, account_id, lobby_id, reason, severity, details, created_at)
+                 VALUES ($1, $2, $3, $4, $5, $6, $7)",
+                &[&id, &account_id, &lob_i32, &reason, &severity, &details, &now],
+            )
+            .await?;
+        Ok(id)
+    }
+
+    async fn get_anticheat_flags(&self, limit: u32) -> Result<Vec<AntiCheatFlag>, StoreError> {
+        let client = self.client().await?;
+        let lim = i64::from(limit);
+        let rows = client
+            .query(
+                "SELECT id, account_id, lobby_id, reason, severity, details, created_at
+                 FROM anticheat_flags
+                 ORDER BY created_at DESC
+                 LIMIT $1",
+                &[&lim],
+            )
+            .await?;
+        Ok(rows
+            .into_iter()
+            .map(|r| AntiCheatFlag {
+                id: r.get(0),
+                account_id: r.get(1),
+                lobby_id: r.get::<_, i32>(2) as u32,
+                reason: r.get(3),
+                severity: r.get(4),
+                details: r.get(5),
+                created_at: r.get(6),
+            })
+            .collect())
     }
 }

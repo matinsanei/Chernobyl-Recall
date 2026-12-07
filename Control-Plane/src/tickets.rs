@@ -1,4 +1,7 @@
-use base64::{engine::general_purpose::STANDARD as B64, Engine as _};
+use base64::{
+    engine::general_purpose::{STANDARD as B64, URL_SAFE_NO_PAD as B64URL},
+    Engine as _,
+};
 use ed25519_dalek::{Signature, Signer, SigningKey, Verifier, VerifyingKey};
 use serde::{Deserialize, Serialize};
 use std::collections::{HashMap, HashSet};
@@ -95,6 +98,135 @@ impl TicketIssuer {
         let sig: Signature = self.signing_key.sign(msg.as_bytes());
         ticket.signature_b64 = B64.encode(sig.to_bytes());
         ticket
+    }
+
+    pub fn issue_session(&self, account_id: &str, callsign: &str, ttl_secs: i64) -> String {
+        let now = chrono::Utc::now().timestamp();
+        let claims = SessionClaims {
+            account_id: account_id.to_string(),
+            callsign: callsign.to_string(),
+            issued_at: now,
+            expires_at: now + ttl_secs.max(60),
+            key_id: self.key_id.clone(),
+        };
+        let payload_json = serde_json::to_vec(&claims).unwrap_or_default();
+        let payload_b64 = B64URL.encode(payload_json);
+        let sig: Signature = self.signing_key.sign(payload_b64.as_bytes());
+        format!("{payload_b64}.{}", B64URL.encode(sig.to_bytes()))
+    }
+
+    pub fn verify_session(
+        &self,
+        token: &str,
+        now_unix: i64,
+    ) -> Result<SessionClaims, &'static str> {
+        let (payload_b64, sig_b64) = token.trim().split_once('.').ok_or("INVALID_TOKEN_FORMAT")?;
+        let sig_bytes = B64URL
+            .decode(sig_b64)
+            .map_err(|_| "INVALID_SIGNATURE_ENCODING")?;
+        let sig_arr: [u8; 64] = sig_bytes
+            .try_into()
+            .map_err(|_| "INVALID_SIGNATURE_LENGTH")?;
+        let sig = Signature::from_bytes(&sig_arr);
+        self.signing_key
+            .verifying_key()
+            .verify(payload_b64.as_bytes(), &sig)
+            .map_err(|_| "INVALID_SIGNATURE")?;
+        let payload_bytes = B64URL
+            .decode(payload_b64)
+            .map_err(|_| "INVALID_PAYLOAD_ENCODING")?;
+        let claims: SessionClaims =
+            serde_json::from_slice(&payload_bytes).map_err(|_| "INVALID_CLAIMS")?;
+        if claims.key_id != self.key_id {
+            return Err("UNKNOWN_KEY_ID");
+        }
+        if now_unix > claims.expires_at {
+            return Err("SESSION_EXPIRED");
+        }
+        Ok(claims)
+    }
+
+    pub fn issue_anticheat_attestation(
+        &self,
+        account_id: &str,
+        client_hash: &str,
+        integrity_ok: bool,
+        ttl_secs: i64,
+    ) -> AntiCheatAttestation {
+        let now = chrono::Utc::now().timestamp();
+        let mut att = AntiCheatAttestation {
+            attestation_id: format!("ac-{}", Uuid::new_v4()),
+            account_id: account_id.to_string(),
+            client_hash: client_hash.to_string(),
+            integrity_ok,
+            issued_at: now,
+            expires_at: now + ttl_secs.max(30),
+            key_id: self.key_id.clone(),
+            signature_b64: String::new(),
+        };
+        let sig: Signature = self.signing_key.sign(att.canonical_payload().as_bytes());
+        att.signature_b64 = B64.encode(sig.to_bytes());
+        att
+    }
+
+    pub fn verify_anticheat_attestation(
+        &self,
+        att: &AntiCheatAttestation,
+        now_unix: i64,
+    ) -> Result<(), &'static str> {
+        if att.key_id != self.key_id {
+            return Err("UNKNOWN_KEY_ID");
+        }
+        if now_unix > att.expires_at {
+            return Err("ATTESTATION_EXPIRED");
+        }
+        let sig_bytes = B64
+            .decode(att.signature_b64.trim())
+            .map_err(|_| "INVALID_SIGNATURE_ENCODING")?;
+        let sig_arr: [u8; 64] = sig_bytes
+            .try_into()
+            .map_err(|_| "INVALID_SIGNATURE_LENGTH")?;
+        let sig = Signature::from_bytes(&sig_arr);
+        self.signing_key
+            .verifying_key()
+            .verify(att.canonical_payload().as_bytes(), &sig)
+            .map_err(|_| "INVALID_SIGNATURE")
+    }
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+pub struct SessionClaims {
+    pub account_id: String,
+    pub callsign: String,
+    pub issued_at: i64,
+    pub expires_at: i64,
+    pub key_id: String,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+pub struct AntiCheatAttestation {
+    pub attestation_id: String,
+    pub account_id: String,
+    pub client_hash: String,
+    pub integrity_ok: bool,
+    pub issued_at: i64,
+    pub expires_at: i64,
+    pub key_id: String,
+    pub signature_b64: String,
+}
+
+impl AntiCheatAttestation {
+    pub fn canonical_payload(&self) -> String {
+        format!(
+            "{}|{}|{}|{}|{}|{}|{}",
+            self.attestation_id,
+            self.account_id,
+            self.client_hash,
+            self.integrity_ok,
+            self.issued_at,
+            self.expires_at,
+            self.key_id
+        )
     }
 }
 
@@ -219,6 +351,36 @@ mod tests {
         assert_eq!(
             verifier.verify_and_consume(&expired, 1, expired.expires_at + 1),
             Err("TICKET_EXPIRED")
+        );
+    }
+
+    #[test]
+    fn test_session_token_issue_verify_and_expiry() {
+        let issuer = TicketIssuer::generate_ephemeral();
+        let token = issuer.issue_session("acc-1", "STALKER_01", 3600);
+        let now = chrono::Utc::now().timestamp();
+        let claims = issuer.verify_session(&token, now).unwrap();
+        assert_eq!(claims.account_id, "acc-1");
+        assert_eq!(claims.callsign, "STALKER_01");
+        assert_eq!(
+            issuer.verify_session(&token, claims.expires_at + 1),
+            Err("SESSION_EXPIRED")
+        );
+        let tampered = format!("{token}x");
+        assert!(issuer.verify_session(&tampered, now).is_err());
+    }
+
+    #[test]
+    fn test_anticheat_attestation_sign_and_verify() {
+        let issuer = TicketIssuer::generate_ephemeral();
+        let att = issuer.issue_anticheat_attestation("acc-1", "sha256:abc", true, 300);
+        let now = chrono::Utc::now().timestamp();
+        assert_eq!(issuer.verify_anticheat_attestation(&att, now), Ok(()));
+        let mut tampered = att.clone();
+        tampered.integrity_ok = false;
+        assert_eq!(
+            issuer.verify_anticheat_attestation(&tampered, now),
+            Err("INVALID_SIGNATURE")
         );
     }
 }
