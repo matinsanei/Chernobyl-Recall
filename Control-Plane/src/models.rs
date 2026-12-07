@@ -12,6 +12,10 @@ pub struct Account {
     pub rank_tier: String,
     pub created_at: String,
     pub is_banned: bool,
+    #[serde(default)]
+    pub clan_id: Option<String>,
+    #[serde(default)]
+    pub clan_tag: Option<String>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -127,4 +131,45 @@ pub struct MatchResultPayload {
     pub winner_account_id: Option<String>,
     pub duration_secs: u32,
     pub total_eliminations: u32,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct Clan {
+    pub id: String,
+    pub name: String,
+    pub tag: String,
+    pub owner_account_id: String,
+    pub faction: String,
+    pub server_host: String,
+    pub server_port: u16,
+    pub server_region: String,
+    pub game_mode: String,
+    pub max_players: u32,
+    pub current_players: u32,
+    pub ping_ms: u32,
+    pub status: String,
+    pub ed25519_pubkey: String,
+    #[serde(default)]
+    pub member_count: u32,
+    pub created_at: String,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct ClanMember {
+    pub clan_id: String,
+    pub account_id: String,
+    pub callsign: String,
+    pub role: String,
+    pub joined_at: String,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct AntiCheatFlag {
+    pub id: String,
+    pub account_id: String,
+    pub lobby_id: u32,
+    pub reason: String,
+    pub severity: String,
+    pub details: String,
+    pub created_at: String,
 }

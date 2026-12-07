@@ -1,4 +1,5 @@
 mod agones;
+mod anticheat;
 mod api;
 mod chat;
 mod lobby;

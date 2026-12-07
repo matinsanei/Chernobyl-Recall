@@ -10,6 +10,7 @@ use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 use tokio::net::UdpSocket;
 use tracing::{error, info, warn};
 
+use crate::anticheat::AntiCheatMonitor;
 use crate::tickets::{AllocationTicket, TicketVerifier};
 
 type HmacSha256 = Hmac<Sha256>;
@@ -112,6 +113,7 @@ pub struct LobbyTelemetry {
     pub hits_total: u64,
     pub dropped_malformed: u64,
     pub dropped_ratelimit: u64,
+    pub anticheat_violations: u64,
     pub emission_radius: f32,
 }
 
@@ -150,6 +152,8 @@ pub struct LobbyEngine {
     hits_total: Arc<AtomicU64>,
     dropped_malformed: Arc<AtomicU64>,
     dropped_ratelimit: Arc<AtomicU64>,
+    anticheat_violations: Arc<AtomicU64>,
+    anticheat: Arc<Mutex<AntiCheatMonitor>>,
     draining: Arc<AtomicBool>,
     challenge_secret: [u8; 32],
     min_protocol_version: u16,
@@ -209,6 +213,7 @@ impl LobbyEngine {
                 hits_total: 0,
                 dropped_malformed: 0,
                 dropped_ratelimit: 0,
+                anticheat_violations: 0,
                 emission_radius: 4000.0,
             })),
             tick_samples: Arc::new(Mutex::new(Vec::with_capacity(2048))),
@@ -220,6 +225,8 @@ impl LobbyEngine {
             hits_total: Arc::new(AtomicU64::new(0)),
             dropped_malformed: Arc::new(AtomicU64::new(0)),
             dropped_ratelimit: Arc::new(AtomicU64::new(0)),
+            anticheat_violations: Arc::new(AtomicU64::new(0)),
+            anticheat: Arc::new(Mutex::new(AntiCheatMonitor::default())),
             draining: Arc::new(AtomicBool::new(false)),
             challenge_secret: {
                 let mut key = [0u8; 32];
@@ -274,6 +281,7 @@ impl LobbyEngine {
         t.hits_total = self.hits_total.load(Ordering::Relaxed);
         t.dropped_malformed = self.dropped_malformed.load(Ordering::Relaxed);
         t.dropped_ratelimit = self.dropped_ratelimit.load(Ordering::Relaxed);
+        t.anticheat_violations = self.anticheat_violations.load(Ordering::Relaxed);
         t
     }
 
@@ -653,15 +661,27 @@ impl LobbyEngine {
                     return;
                 }
 
+                let clamped_x = x.clamp(-4000.0, 4000.0);
+                let clamped_y = y.clamp(-4000.0, 4000.0);
+                let clamped_z = z.clamp(-500.0, 2000.0);
+                {
+                    let mut ac = self.anticheat.lock().unwrap();
+                    let state = ac.players.entry(player_id).or_default();
+                    if !state.validate_movement(clamped_x, clamped_y, clamped_z, Instant::now()) {
+                        self.anticheat_violations.fetch_add(1, Ordering::Relaxed);
+                        return;
+                    }
+                }
+
                 let mut players = self.players.lock().unwrap();
                 if let Some(p) = players.get_mut(&player_id) {
                     if seq >= p.last_seq || p.last_seq.wrapping_sub(seq) > 1000 {
                         p.addr = src_addr;
                         p.last_seq = seq;
                         p.last_client_ts_us = client_ts_us;
-                        p.x = x.clamp(-4000.0, 4000.0);
-                        p.y = y.clamp(-4000.0, 4000.0);
-                        p.z = z.clamp(-500.0, 2000.0);
+                        p.x = clamped_x;
+                        p.y = clamped_y;
+                        p.z = clamped_z;
                         p.yaw = yaw;
                         p.pitch = pitch;
                         p.vx = vx.clamp(-50.0, 50.0);
@@ -698,6 +718,14 @@ impl LobbyEngine {
                 if len_sq < 1e-6 {
                     self.dropped_malformed.fetch_add(1, Ordering::Relaxed);
                     return;
+                }
+                {
+                    let mut ac = self.anticheat.lock().unwrap();
+                    let state = ac.players.entry(attacker_id).or_default();
+                    if !state.validate_fire_rate(weapon_id, Instant::now()) {
+                        self.anticheat_violations.fetch_add(1, Ordering::Relaxed);
+                        return;
+                    }
                 }
                 self.shots_fired.fetch_add(1, Ordering::Relaxed);
 
