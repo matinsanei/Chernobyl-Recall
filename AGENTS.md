@@ -77,3 +77,10 @@ Every generated or modified C++ file **MUST**:
    - Validate all incoming datagram lengths against `sizeof(PacketHeader) + header.payloadSize` before reading payloads.
    - Check every ENet initialization, host creation, and packet send return code.
    - Never ignore `[[nodiscard]]` return values.
+
+---
+
+## 6. Pull Request & Automated Code Review
+
+- **Always use CodeRabbit (`@coderabbitai review`)** on every Pull Request before merging. It is free, fast, and catches edge cases across Rust, C++20, and JS.
+- If CodeRabbit does not auto-trigger, post `@coderabbitai review` as a PR comment, wait for its review, address any valid findings, and verify all GitHub Actions CI checks pass before merging.
