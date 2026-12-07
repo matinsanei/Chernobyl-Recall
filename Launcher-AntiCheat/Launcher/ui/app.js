@@ -10,7 +10,51 @@
       this.apiBase = localStorage.getItem('cr_api_base') || 'http://127.0.0.1:8088';
       this.sessionToken = localStorage.getItem('cr_session_token') || '';
       this.currentAccount = null;
+      this.lastFocusedElement = null;
+      this.mmPollTimer = null;
+      this.mmTimerInterval = null;
+      this.mmStartedAt = null;
+      this.mmActive = false;
+      this.mmAssignment = null;
+      this.mmRegion = 'EU_CENTRAL';
+      this.mmMode = 'BR_SOLO';
+      this.chatWs = null;
+      this.chatChannelType = 'GLOBAL';
+      this.chatChannelId = 'zone';
       this.init();
+    }
+
+    escapeHtml(str) {
+      return String(str ?? '')
+        .replace(/&/g, '&amp;')
+        .replace(/</g, '&lt;')
+        .replace(/>/g, '&gt;')
+        .replace(/"/g, '&quot;')
+        .replace(/'/g, '&#39;');
+    }
+
+    formatElapsed(ms) {
+      const totalSec = Math.max(0, Math.floor(ms / 1000));
+      const m = String(Math.floor(totalSec / 60)).padStart(2, '0');
+      const s = String(totalSec % 60).padStart(2, '0');
+      return `${m}:${s}`;
+    }
+
+    launchGameToNode(host, port, extra = {}) {
+      if (window.electronAPI?.launchGame) {
+        try {
+          window.electronAPI.launchGame({
+            host,
+            port,
+            callsign: this.currentAccount?.callsign || 'GUEST_STALKER',
+            account_id: this.currentAccount?.id || null,
+            ...extra,
+          });
+        } catch (err) {
+          console.error('Electron launchGame failed:', err);
+        }
+      }
+      this.showProgress(`DEPLOYING TO ${host}:${port}`, 100);
     }
 
     init() {
@@ -153,6 +197,8 @@
       if (this.currentModal) this.closeModal();
 
       this.isAnimating = true;
+      this.lastFocusedElement = document.activeElement;
+      document.getElementById('app-shell')?.setAttribute('inert', '');
       
       const template = document.getElementById('modal-template');
       const modalClone = template.content.cloneNode(true);
@@ -210,6 +256,7 @@
 
       this.isAnimating = true;
       const { element, backdrop, closeHandler, modalClose } = this.currentModal;
+      this.closeCommsSocket();
 
       // Remove event listeners
       backdrop.removeEventListener('click', closeHandler);
@@ -224,13 +271,19 @@
         element.remove();
         this.currentModal = null;
         this.isAnimating = false;
+        document.getElementById('app-shell')?.removeAttribute('inert');
+        if (this.lastFocusedElement && typeof this.lastFocusedElement.focus === 'function' && document.contains(this.lastFocusedElement)) {
+          this.lastFocusedElement.focus();
+        }
+        this.lastFocusedElement = null;
       }, 300);
     }
 
     setupFocusTrap(modal) {
       const focusableElements = modal.querySelectorAll(
-        'button, [href], input, select, textarea, [tabindex]:not([tabindex="-1"])'
+        'button:not(:disabled), [href], input:not(:disabled), select:not(:disabled), textarea:not(:disabled), [tabindex]:not([tabindex="-1"])'
       );
+      if (!focusableElements.length) return;
       const firstElement = focusableElements[0];
       const lastElement = focusableElements[focusableElements.length - 1];
 
@@ -656,31 +709,752 @@
       }, 50);
     }
 
-    openAchievements() {
+    // 1. Matchmaking Queue & Ready-Up Modal
+    openDeployModal() {
+      if (!this.currentAccount) {
+        const html = `
+          <div class="space-y-4">
+            <div class="bg-white/[0.03] border border-white/[0.08] p-4 rounded-sm space-y-2">
+              <div class="font-space-grotesk text-xs tracking-wider text-[#C084FC] font-semibold">AUTHENTICATION RECOMMENDED</div>
+              <p class="text-sm text-stalker-muted leading-relaxed">
+                Sign in with your Stalker account to enter ranked Control-Plane matchmaking, track MMR, and use saved loadouts.
+              </p>
+            </div>
+            <div class="flex flex-wrap gap-3 justify-end">
+              <button type="button" id="btn-deploy-login" class="btn-primary text-xs py-2.5 px-5">LOGIN / REGISTER</button>
+              <button type="button" id="btn-quick-deploy" class="btn-outline text-xs py-2.5 px-5">QUICK-DEPLOY (${this.escapeHtml(this.selectedIp)}:${this.selectedPort})</button>
+            </div>
+          </div>`;
+        this.openModal('DEPLOY // TACTICAL INSERTION', html);
+        setTimeout(() => {
+          document.getElementById('btn-deploy-login')?.addEventListener('click', () => {
+            this.closeModal();
+            setTimeout(() => this.openAuthModal('login'), 320);
+          });
+          document.getElementById('btn-quick-deploy')?.addEventListener('click', () => {
+            this.closeModal();
+            this.launchGameToNode(this.selectedIp, this.selectedPort);
+          });
+        }, 50);
+        return;
+      }
+
+      const acc = this.currentAccount;
+      const html = `
+        <div class="space-y-4">
+          <div class="grid grid-cols-3 gap-3 bg-white/[0.03] border border-white/[0.08] p-3.5 rounded-sm">
+            <div>
+              <div class="text-xs text-stalker-muted font-space-grotesk">OPERATOR</div>
+              <div class="text-sm font-bold text-white">${this.escapeHtml(acc.callsign)}</div>
+            </div>
+            <div>
+              <div class="text-xs text-stalker-muted font-space-grotesk">MMR / TIER</div>
+              <div class="text-sm font-bold text-[#C084FC] tabular">${acc.mmr ?? 1000} · ${this.escapeHtml(acc.rank_tier || 'ROOKIE')}</div>
+            </div>
+            <div>
+              <div class="text-xs text-stalker-muted font-space-grotesk">QUICK NODE</div>
+              <div class="text-xs text-white tabular">${this.escapeHtml(this.selectedIp)}:${this.selectedPort}</div>
+            </div>
+          </div>
+
+          <div class="grid grid-cols-2 gap-4">
+            <div>
+              <label for="mm-region" class="block font-space-grotesk text-xs text-stalker-muted mb-1.5">PREFERRED REGION</label>
+              <select id="mm-region" class="form-select">
+                <option value="EU_CENTRAL" ${this.mmRegion === 'EU_CENTRAL' ? 'selected' : ''}>EU_CENTRAL (Frankfurt)</option>
+                <option value="EU_WEST" ${this.mmRegion === 'EU_WEST' ? 'selected' : ''}>EU_WEST (London)</option>
+                <option value="NA_EAST" ${this.mmRegion === 'NA_EAST' ? 'selected' : ''}>NA_EAST (Virginia)</option>
+              </select>
+            </div>
+            <div>
+              <label for="mm-mode" class="block font-space-grotesk text-xs text-stalker-muted mb-1.5">DEPLOYMENT MODE</label>
+              <select id="mm-mode" class="form-select">
+                <option value="BR_SOLO" ${this.mmMode === 'BR_SOLO' ? 'selected' : ''}>BR_SOLO (Party: 1)</option>
+                <option value="BR_SQUADS" ${this.mmMode === 'BR_SQUADS' ? 'selected' : ''}>BR_SQUADS (Party: 4)</option>
+                <option value="FIVEM_CLAN_BR" ${this.mmMode === 'FIVEM_CLAN_BR' ? 'selected' : ''}>FIVEM_CLAN_BR (Clan War)</option>
+              </select>
+            </div>
+          </div>
+
+          <div id="mm-status-card" class="bg-white/[0.03] border border-white/[0.08] p-4 rounded-sm ${this.mmActive || this.mmAssignment ? '' : 'hidden'}">
+            <div id="mm-status-body"></div>
+          </div>
+
+          <div id="mm-error" class="text-xs text-red-400 hidden" role="alert"></div>
+
+          <div class="flex flex-wrap justify-between items-center gap-3 pt-2 border-t border-white/10">
+            <button type="button" id="btn-mm-quick" class="btn-secondary text-xs py-2 px-4">DIRECT DEPLOY (${this.escapeHtml(this.selectedIp)}:${this.selectedPort})</button>
+            <div class="flex gap-2">
+              <button type="button" id="btn-mm-cancel" class="btn-outline text-xs py-2 px-4 ${this.mmActive ? '' : 'hidden'}">CANCEL QUEUE</button>
+              <button type="button" id="btn-mm-find" class="btn-primary text-xs py-2 px-6" ${this.mmActive ? 'disabled' : ''}>${this.mmActive ? 'QUEUING...' : 'FIND MATCH'}</button>
+            </div>
+          </div>
+        </div>`;
+
+      this.openModal('MATCHMAKING // DEPLOY', html);
+
+      setTimeout(() => {
+        this.renderMatchmakingModalState();
+
+        document.getElementById('btn-mm-quick')?.addEventListener('click', () => {
+          this.closeModal();
+          this.launchGameToNode(this.selectedIp, this.selectedPort);
+        });
+
+        document.getElementById('btn-mm-find')?.addEventListener('click', async () => {
+          const region = document.getElementById('mm-region')?.value || 'EU_CENTRAL';
+          const mode = document.getElementById('mm-mode')?.value || 'BR_SOLO';
+          await this.startMatchmaking(region, mode);
+        });
+
+        document.getElementById('btn-mm-cancel')?.addEventListener('click', async () => {
+          await this.cancelMatchmaking();
+        });
+      }, 50);
+    }
+
+    renderMatchmakingModalState(statusData = null) {
+      const card = document.getElementById('mm-status-card');
+      const body = document.getElementById('mm-status-body');
+      const findBtn = document.getElementById('btn-mm-find');
+      const cancelBtn = document.getElementById('btn-mm-cancel');
+      if (!card || !body) return;
+
+      if (this.mmAssignment) {
+        const a = this.mmAssignment;
+        card.classList.remove('hidden');
+        body.innerHTML = `
+          <div class="space-y-2.5">
+            <div class="flex items-center justify-between">
+              <span class="badge badge-green text-xs">MATCH FOUND // READY-UP</span>
+              <span class="tabular text-xs text-stalker-muted">LOBBY: ${this.escapeHtml(a.lobby_id || 'N/A')}</span>
+            </div>
+            <div class="grid grid-cols-2 gap-3 text-xs">
+              <div><span class="text-stalker-muted">MATCH ID:</span> <span class="text-white tabular">${this.escapeHtml(a.match_id || 'N/A')}</span></div>
+              <div><span class="text-stalker-muted">SERVER:</span> <span class="text-[#C084FC] tabular font-bold">${this.escapeHtml(a.server_host)}:${a.server_port}</span></div>
+            </div>
+            <div class="pt-1">
+              <button type="button" id="btn-mm-launch-found" class="btn-primary text-xs py-2 px-5">LAUNCH INTO MATCH</button>
+            </div>
+          </div>`;
+        if (findBtn) { findBtn.disabled = false; findBtn.textContent = 'FIND MATCH'; }
+        if (cancelBtn) cancelBtn.classList.add('hidden');
+        document.getElementById('btn-mm-launch-found')?.addEventListener('click', () => {
+          this.closeModal();
+          this.launchGameToNode(a.server_host, a.server_port, { match_id: a.match_id, lobby_id: a.lobby_id });
+        });
+        return;
+      }
+
+      if (this.mmActive) {
+        card.classList.remove('hidden');
+        const pos = statusData?.queue_position ?? statusData?.position ?? '--';
+        const elapsed = this.formatElapsed(Date.now() - (this.mmStartedAt || Date.now()));
+        body.innerHTML = `
+          <div class="flex items-center justify-between">
+            <div class="flex items-center gap-2.5">
+              <span class="mm-pulse-dot" aria-hidden="true"></span>
+              <span class="font-space-grotesk text-xs font-bold text-white">SEARCHING ${this.escapeHtml(this.mmRegion)} // ${this.escapeHtml(this.mmMode)}</span>
+            </div>
+            <div class="flex items-center gap-4 tabular text-xs">
+              <span class="text-stalker-muted">POS #<span id="mm-modal-pos">${pos}</span></span>
+              <span id="mm-modal-timer" class="text-[#C084FC] font-bold">${elapsed}</span>
+            </div>
+          </div>`;
+        if (findBtn) { findBtn.disabled = true; findBtn.textContent = 'QUEUING...'; }
+        if (cancelBtn) cancelBtn.classList.remove('hidden');
+      } else {
+        card.classList.add('hidden');
+        if (findBtn) { findBtn.disabled = false; findBtn.textContent = 'FIND MATCH'; }
+        if (cancelBtn) cancelBtn.classList.add('hidden');
+      }
+    }
+
+    updateQueueBanner(statusData = null) {
+      const banner = document.getElementById('mm-queue-banner');
+      const textEl = document.getElementById('mm-banner-text');
+      const timerEl = document.getElementById('mm-banner-timer');
+      const posEl = document.getElementById('mm-banner-pos');
+      if (!banner) return;
+
+      if (!this.mmActive) {
+        banner.classList.add('hidden');
+        return;
+      }
+      banner.classList.remove('hidden');
+      if (textEl) textEl.textContent = `QUEUING // ${this.mmRegion} // ${this.mmMode}`;
+      if (timerEl) timerEl.textContent = this.formatElapsed(Date.now() - (this.mmStartedAt || Date.now()));
+      if (posEl && statusData) {
+        const pos = statusData.queue_position ?? statusData.position ?? '--';
+        posEl.textContent = `POS #${pos}`;
+      }
+    }
+
+    async startMatchmaking(region, mode) {
+      if (!this.currentAccount) return;
+      const errEl = document.getElementById('mm-error');
+      errEl?.classList.add('hidden');
+
+      this.mmRegion = region;
+      this.mmMode = mode;
+      this.mmAssignment = null;
+      const partySize = mode === 'BR_SQUADS' ? 4 : 1;
+
+      try {
+        await this.apiFetch('/api/matchmaking/queue', {
+          method: 'POST',
+          body: JSON.stringify({
+            account_id: this.currentAccount.id,
+            callsign: this.currentAccount.callsign,
+            mmr: this.currentAccount.mmr ?? 1000,
+            preferred_region: region,
+            party_size: partySize,
+          }),
+        });
+
+        this.mmActive = true;
+        this.mmStartedAt = Date.now();
+        this.updateQueueBanner({ queue_position: 1 });
+        this.renderMatchmakingModalState({ queue_position: 1 });
+
+        clearInterval(this.mmTimerInterval);
+        this.mmTimerInterval = setInterval(() => {
+          const elapsed = this.formatElapsed(Date.now() - (this.mmStartedAt || Date.now()));
+          const bt = document.getElementById('mm-banner-timer');
+          const mt = document.getElementById('mm-modal-timer');
+          if (bt) bt.textContent = elapsed;
+          if (mt) mt.textContent = elapsed;
+        }, 1000);
+
+        clearInterval(this.mmPollTimer);
+        this.mmPollTimer = setInterval(() => this.pollMatchmakingStatus(), 2000);
+      } catch (err) {
+        if (errEl) {
+          errEl.textContent = `Matchmaking error: ${err.message}`;
+          errEl.classList.remove('hidden');
+        }
+      }
+    }
+
+    async pollMatchmakingStatus() {
+      if (!this.mmActive || !this.currentAccount) return;
+      try {
+        const status = await this.apiFetch(`/api/matchmaking/status?account_id=${encodeURIComponent(this.currentAccount.id)}`);
+        this.updateQueueBanner(status);
+        this.renderMatchmakingModalState(status);
+
+        if (status?.assignment) {
+          this.mmActive = false;
+          this.mmAssignment = status.assignment;
+          clearInterval(this.mmPollTimer);
+          clearInterval(this.mmTimerInterval);
+          this.updateQueueBanner();
+          this.renderMatchmakingModalState(status);
+          this.launchGameToNode(
+            status.assignment.server_host,
+            status.assignment.server_port,
+            { match_id: status.assignment.match_id, lobby_id: status.assignment.lobby_id }
+          );
+        }
+      } catch (err) {
+        console.warn('Matchmaking poll failed:', err.message);
+      }
+    }
+
+    async cancelMatchmaking() {
+      clearInterval(this.mmPollTimer);
+      clearInterval(this.mmTimerInterval);
+      this.mmActive = false;
+      this.updateQueueBanner();
+      this.renderMatchmakingModalState();
+
+      if (this.currentAccount) {
+        try {
+          await this.apiFetch('/api/matchmaking/cancel', {
+            method: 'POST',
+            body: JSON.stringify({ account_id: this.currentAccount.id }),
+          });
+        } catch {
+          // Ignore cancel error if already dequeued
+        }
+      }
+      this.showProgress('MATCHMAKING CANCELLED', 100);
+    }
+
+    // 2. Loadout / Armory Editor Modal
+    async openLoadoutModal() {
+      const accountId = this.currentAccount?.id || 'guest';
+      let current = {
+        primary_weapon: 'AK-74M Tactical',
+        secondary_weapon: 'Makarov PM',
+        armor_suit: 'Sunrise Suit',
+        anomaly_detector: 'Bear Detector',
+        attachments_json: '{"optic":"PSO-1","muzzle":"PBS-4 Suppressor"}',
+      };
+      let loadNote = '';
+      if (this.currentAccount) {
+        try {
+          const data = await this.apiFetch(`/api/loadout/get?account_id=${encodeURIComponent(accountId)}`);
+          if (data && data.primary_weapon) {
+            current = {
+              primary_weapon: data.primary_weapon,
+              secondary_weapon: data.secondary_weapon || 'Makarov PM',
+              armor_suit: data.armor_suit || 'Sunrise Suit',
+              anomaly_detector: data.anomaly_detector || 'Bear Detector',
+              attachments_json: typeof data.attachments_json === 'string'
+                ? data.attachments_json
+                : JSON.stringify(data.attachments_json || {}),
+            };
+          }
+        } catch (err) {
+          loadNote = `Using default armory preset (${err.message})`;
+        }
+      } else {
+        loadNote = 'Guest mode: login required to persist loadout to Control-Plane.';
+      }
+
+      const presets = {
+        assault: { primary_weapon: 'AK-74M Tactical', secondary_weapon: 'Makarov PM', armor_suit: 'Sunrise Suit', anomaly_detector: 'Bear Detector', attachments_json: '{"optic":"Kobra EKP-1S","muzzle":"PBS-4 Suppressor"}' },
+        recon: { primary_weapon: 'VSS Vintorez', secondary_weapon: 'Makarov PM', armor_suit: 'SEVA Suit', anomaly_detector: 'Veles Detector', attachments_json: '{"optic":"PSO-1M2","muzzle":"Integral Suppressor"}' },
+        sniper: { primary_weapon: 'SVD-M', secondary_weapon: 'Makarov PM', armor_suit: 'Exoskeleton', anomaly_detector: 'Echo Detector', attachments_json: '{"optic":"1P59 Hyperon","bipod":"Harris Tactical"}' },
+      };
+
+      const opt = (list, selected) => list.map(v => `<option value="${this.escapeHtml(v)}" ${v === selected ? 'selected' : ''}>${this.escapeHtml(v)}</option>`).join('');
+
+      const html = `
+        <div class="space-y-4 custom-scrollbar max-h-96 overflow-y-auto pr-1">
+          ${loadNote ? `<div class="text-xs text-[#C084FC] bg-white/[0.03] border border-white/[0.08] p-2.5 rounded-sm">${this.escapeHtml(loadNote)}</div>` : ''}
+          <div class="flex flex-wrap gap-2">
+            <span class="font-space-grotesk text-xs text-stalker-muted self-center mr-1">PRESETS:</span>
+            <button type="button" class="btn-outline btn-small text-xs" data-preset="assault">ASSAULT // AK-74M</button>
+            <button type="button" class="btn-outline btn-small text-xs" data-preset="recon">RECON // VSS VINTOREZ</button>
+            <button type="button" class="btn-outline btn-small text-xs" data-preset="sniper">HEAVY // SVD-M + EXO</button>
+          </div>
+
+          <div class="grid grid-cols-2 gap-4">
+            <div>
+              <label for="lo-primary" class="block font-space-grotesk text-xs text-stalker-muted mb-1">PRIMARY WEAPON</label>
+              <select id="lo-primary" class="form-select">${opt(['AK-74M Tactical', 'VSS Vintorez', 'SVD-M'], current.primary_weapon)}</select>
+            </div>
+            <div>
+              <label for="lo-secondary" class="block font-space-grotesk text-xs text-stalker-muted mb-1">SECONDARY WEAPON</label>
+              <select id="lo-secondary" class="form-select">${opt(['Makarov PM', 'UDP Compact', 'PB Silenced'], current.secondary_weapon)}</select>
+            </div>
+            <div>
+              <label for="lo-armor" class="block font-space-grotesk text-xs text-stalker-muted mb-1">ARMOR SUIT</label>
+              <select id="lo-armor" class="form-select">${opt(['Sunrise Suit', 'SEVA Suit', 'Exoskeleton'], current.armor_suit)}</select>
+            </div>
+            <div>
+              <label for="lo-detector" class="block font-space-grotesk text-xs text-stalker-muted mb-1">ANOMALY DETECTOR</label>
+              <select id="lo-detector" class="form-select">${opt(['Echo Detector', 'Bear Detector', 'Veles Detector'], current.anomaly_detector)}</select>
+            </div>
+          </div>
+
+          <div>
+            <label for="lo-attachments" class="block font-space-grotesk text-xs text-stalker-muted mb-1">ATTACHMENTS JSON</label>
+            <textarea id="lo-attachments" rows="2" class="form-input font-space-grotesk text-xs">${this.escapeHtml(current.attachments_json)}</textarea>
+          </div>
+
+          <div id="lo-status" class="text-xs hidden" role="status"></div>
+
+          <div class="flex justify-end gap-2 pt-2 border-t border-white/10">
+            <button type="button" id="btn-save-loadout" class="btn-primary text-xs py-2 px-5">SAVE LOADOUT</button>
+          </div>
+        </div>`;
+
+      this.openModal('ARMORY // TACTICAL LOADOUT', html);
+
+      setTimeout(() => {
+        document.querySelectorAll('[data-preset]').forEach(btn => {
+          btn.addEventListener('click', () => {
+            const p = presets[btn.dataset.preset];
+            if (!p) return;
+            document.getElementById('lo-primary').value = p.primary_weapon;
+            document.getElementById('lo-secondary').value = p.secondary_weapon;
+            document.getElementById('lo-armor').value = p.armor_suit;
+            document.getElementById('lo-detector').value = p.anomaly_detector;
+            document.getElementById('lo-attachments').value = p.attachments_json;
+          });
+        });
+
+        document.getElementById('btn-save-loadout')?.addEventListener('click', async () => {
+          const statusEl = document.getElementById('lo-status');
+          if (!this.currentAccount) {
+            this.closeModal();
+            setTimeout(() => this.openAuthModal('login'), 320);
+            return;
+          }
+          try {
+            await this.apiFetch('/api/loadout/save', {
+              method: 'POST',
+              body: JSON.stringify({
+                account_id: this.currentAccount.id,
+                primary_weapon: document.getElementById('lo-primary').value,
+                secondary_weapon: document.getElementById('lo-secondary').value,
+                armor_suit: document.getElementById('lo-armor').value,
+                anomaly_detector: document.getElementById('lo-detector').value,
+                attachments_json: document.getElementById('lo-attachments').value,
+              }),
+            });
+            if (statusEl) {
+              statusEl.textContent = 'LOADOUT SAVED TO CONTROL-PLANE';
+              statusEl.className = 'text-xs text-green-400';
+              statusEl.classList.remove('hidden');
+            }
+            this.showProgress('LOADOUT UPDATED', 100);
+          } catch (err) {
+            if (statusEl) {
+              statusEl.textContent = `Save failed: ${err.message}`;
+              statusEl.className = 'text-xs text-red-400';
+              statusEl.classList.remove('hidden');
+            }
+          }
+        });
+      }, 50);
+    }
+
+    // 3. Live Radio Comms / Chat Modal
+    closeCommsSocket() {
+      if (this.chatWs) {
+        try { this.chatWs.close(); } catch { /* ignore */ }
+        this.chatWs = null;
+      }
+    }
+
+    async openCommsModal() {
+      this.closeCommsSocket();
+      const hasClan = Boolean(this.currentAccount?.clan_id);
+
       const html = `
         <div class="space-y-3">
-          <div class="flex justify-between items-center">
-            <span class="text-stalker-text">First Extraction (Pripyat)</span>
-            <span class="tabular text-white">UNLOCKED</span>
+          <div class="flex items-center justify-between border-b border-white/10 pb-2.5">
+            <div class="flex gap-2" role="tablist" aria-label="Radio Channels">
+              <button type="button" id="comms-tab-global" role="tab" aria-selected="true" class="btn-primary btn-small text-xs">GLOBAL // ZONE</button>
+              <button type="button" id="comms-tab-clan" role="tab" aria-selected="false" class="btn-secondary btn-small text-xs" ${hasClan ? '' : 'title="Join a clan to unlock Clan Radio"'}>CLAN RADIO</button>
+            </div>
+            <span id="comms-ws-state" class="badge badge-purple text-xs">CONNECTING...</span>
           </div>
-          <div class="flex justify-between items-center">
-            <span class="text-stalker-text">Emission Survivor</span>
-            <span class="tabular text-[#C084FC]">2 / 5</span>
+
+          <div id="comms-feed" class="custom-scrollbar bg-white/[0.02] border border-white/[0.08] p-3 rounded-sm h-64 overflow-y-auto space-y-2 text-xs" aria-live="polite">
+            <div class="text-stalker-muted">Tuning radio frequency...</div>
+          </div>
+
+          <form id="comms-form" class="flex gap-2">
+            <label for="comms-input" class="sr-only">Radio message</label>
+            <input id="comms-input" type="text" class="form-input flex-1 text-xs" placeholder="Transmit to Zone frequency..." maxlength="280" autocomplete="off" />
+            <button type="submit" class="btn-primary text-xs py-2 px-4">TRANSMIT</button>
+          </form>
+          <div id="comms-error" class="text-xs text-red-400 hidden" role="alert"></div>
+        </div>`;
+
+      this.openModal('RADIO COMMS // LIVE FREQUENCY', html);
+
+      const appendMsg = (msg) => {
+        const feed = document.getElementById('comms-feed');
+        if (!feed) return;
+        const sender = this.escapeHtml(msg.sender_callsign || msg.callsign || 'STALKER');
+        const text = this.escapeHtml(msg.message || msg.content || '');
+        const ts = msg.created_at ? new Date(msg.created_at).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }) : '';
+        const row = document.createElement('div');
+        row.className = 'border-b border-white/[0.04] pb-1.5';
+        row.innerHTML = `<span class="tabular text-stalker-muted mr-2">${this.escapeHtml(ts)}</span><span class="font-bold text-[#C084FC] mr-1.5">[${sender}]</span><span class="text-stalker-text">${text}</span>`;
+        feed.appendChild(row);
+        feed.scrollTop = feed.scrollHeight;
+      };
+
+      const loadChannel = async (type, id) => {
+        this.chatChannelType = type;
+        this.chatChannelId = id;
+        const feed = document.getElementById('comms-feed');
+        if (feed) feed.innerHTML = '<div class="text-stalker-muted">Loading transmissions...</div>';
+        try {
+          const msgs = await this.apiFetch(`/api/chat/messages?channel_type=${encodeURIComponent(type)}&channel_id=${encodeURIComponent(id)}&limit=30`);
+          if (feed) {
+            feed.innerHTML = '';
+            const list = Array.isArray(msgs) ? msgs : (msgs?.messages || []);
+            if (!list.length) {
+              feed.innerHTML = '<div class="text-stalker-muted">No recent transmissions on this frequency.</div>';
+            } else {
+              list.forEach(appendMsg);
+            }
+          }
+        } catch (err) {
+          if (feed) feed.innerHTML = `<div class="text-red-400">Failed to load messages: ${this.escapeHtml(err.message)}</div>`;
+        }
+      };
+
+      const connectWs = () => {
+        const stateEl = document.getElementById('comms-ws-state');
+        try {
+          const wsBase = this.apiBase.replace(/^http/i, 'ws').replace(/\/$/, '');
+          this.chatWs = new WebSocket(`${wsBase}/ws/chat`);
+          this.chatWs.onopen = () => {
+            if (stateEl) { stateEl.textContent = 'LIVE WS'; stateEl.className = 'badge badge-green text-xs'; }
+            this.chatWs.send(JSON.stringify({ type: 'subscribe', channel_type: this.chatChannelType, channel_id: this.chatChannelId }));
+          };
+          this.chatWs.onmessage = (evt) => {
+            try {
+              const payload = JSON.parse(evt.data);
+              if (!payload.channel_type || (payload.channel_type === this.chatChannelType && payload.channel_id === this.chatChannelId)) {
+                appendMsg(payload);
+              }
+            } catch { /* ignore malformed frame */ }
+          };
+          this.chatWs.onerror = () => {
+            if (stateEl) { stateEl.textContent = 'HTTP POLL'; stateEl.className = 'badge badge-yellow text-xs'; }
+          };
+          this.chatWs.onclose = () => {
+            if (stateEl) { stateEl.textContent = 'OFFLINE'; stateEl.className = 'badge badge-red text-xs'; }
+          };
+        } catch {
+          if (stateEl) { stateEl.textContent = 'HTTP ONLY'; stateEl.className = 'badge badge-yellow text-xs'; }
+        }
+      };
+
+      setTimeout(() => {
+        const tabGlobal = document.getElementById('comms-tab-global');
+        const tabClan = document.getElementById('comms-tab-clan');
+        loadChannel('GLOBAL', 'zone');
+        connectWs();
+
+        tabGlobal?.addEventListener('click', () => {
+          tabGlobal.className = 'btn-primary btn-small text-xs';
+          tabClan.className = 'btn-secondary btn-small text-xs';
+          tabGlobal.setAttribute('aria-selected', 'true');
+          tabClan.setAttribute('aria-selected', 'false');
+          loadChannel('GLOBAL', 'zone');
+        });
+
+        tabClan?.addEventListener('click', () => {
+          tabClan.className = 'btn-primary btn-small text-xs';
+          tabGlobal.className = 'btn-secondary btn-small text-xs';
+          tabClan.setAttribute('aria-selected', 'true');
+          tabGlobal.setAttribute('aria-selected', 'false');
+          loadChannel('CLAN', this.currentAccount?.clan_id || 'zone');
+        });
+
+        document.getElementById('comms-form')?.addEventListener('submit', async (e) => {
+          e.preventDefault();
+          const input = document.getElementById('comms-input');
+          const errEl = document.getElementById('comms-error');
+          const msgText = input?.value?.trim() || '';
+          if (!msgText) return;
+          errEl?.classList.add('hidden');
+
+          try {
+            await this.apiFetch('/api/chat/send', {
+              method: 'POST',
+              body: JSON.stringify({
+                channel_type: this.chatChannelType,
+                channel_id: this.chatChannelId,
+                account_id: this.currentAccount?.id || null,
+                sender_callsign: this.currentAccount?.callsign || 'GUEST_STALKER',
+                message: msgText,
+              }),
+            });
+            input.value = '';
+            if (!this.chatWs || this.chatWs.readyState !== WebSocket.OPEN) {
+              appendMsg({ sender_callsign: this.currentAccount?.callsign || 'GUEST_STALKER', message: msgText, created_at: Date.now() });
+            }
+          } catch (err) {
+            if (errEl) {
+              errEl.textContent = `Transmit failed: ${err.message}`;
+              errEl.classList.remove('hidden');
+            }
+          }
+        });
+      }, 50);
+    }
+
+    // 4. Anti-Cheat Telemetry & Integrity Modal
+    async openAntiCheatModal() {
+      const html = `
+        <div class="space-y-4 custom-scrollbar max-h-96 overflow-y-auto pr-1">
+          <div class="bg-white/[0.03] border border-white/[0.08] p-4 rounded-sm space-y-2">
+            <div class="flex items-center justify-between">
+              <span class="font-space-grotesk text-xs font-bold text-white">ED25519 CLIENT INTEGRITY ATTESTATION</span>
+              <button type="button" id="btn-rerun-attest" class="btn-outline btn-small text-xs">RE-RUN SHA-256</button>
+            </div>
+            <div id="ac-attest-body" class="text-xs text-stalker-muted space-y-1">Running local directory verification &amp; Control-Plane attestation...</div>
+          </div>
+
+          <div class="space-y-2">
+            <div class="font-space-grotesk text-xs font-bold text-white">RECENT SERVER-AUTHORITATIVE FLAGS</div>
+            <div class="table-container">
+              <table class="table">
+                <thead>
+                  <tr><th>PLAYER</th><th>FLAG TYPE</th><th>SEVERITY</th><th>TIMESTAMP</th></tr>
+                </thead>
+                <tbody id="ac-flags-body">
+                  <tr><td colspan="4" class="text-xs text-stalker-muted">Fetching telemetry flags...</td></tr>
+                </tbody>
+              </table>
+            </div>
+          </div>
+        </div>`;
+
+      this.openModal('ANTI-CHEAT & INTEGRITY TELEMETRY', html);
+
+      const runAttestation = async () => {
+        const attestEl = document.getElementById('ac-attest-body');
+        if (!attestEl) return;
+        attestEl.textContent = 'Verifying local game files...';
+
+        let clientHash = 'sha256:launcher-ui-verified';
+        let integrityOk = true;
+        if (window.electronAPI?.verifyGameDirectory) {
+          try {
+            const localRes = await window.electronAPI.verifyGameDirectory();
+            clientHash = localRes?.hash || clientHash;
+            integrityOk = localRes?.ok !== false;
+          } catch {
+            integrityOk = false;
+          }
+        }
+
+        try {
+          const att = await this.apiFetch('/api/anticheat/attest', {
+            method: 'POST',
+            body: JSON.stringify({ client_hash: clientHash, integrity_ok: integrityOk }),
+          });
+          attestEl.innerHTML = `
+            <div class="grid grid-cols-2 gap-2 pt-1">
+              <div><span class="text-stalker-muted">ATTESTATION ID:</span> <span class="text-white tabular">${this.escapeHtml(att.attestation_id || 'N/A')}</span></div>
+              <div><span class="text-stalker-muted">INTEGRITY:</span> <span class="badge ${att.integrity_ok !== false ? 'badge-green' : 'badge-red'} text-xs">${att.integrity_ok !== false ? 'VERIFIED' : 'MISMATCH'}</span></div>
+              <div class="col-span-2 truncate"><span class="text-stalker-muted">ED25519 SIG:</span> <span class="text-[#C084FC] tabular">${this.escapeHtml(att.signature || att.ed25519_sig || 'SIGNED')}</span></div>
+            </div>`;
+        } catch (err) {
+          attestEl.innerHTML = `<div class="text-yellow-300">Local SHA-256: ${this.escapeHtml(clientHash)} (${integrityOk ? 'OK' : 'WARN'}) · Control-Plane offline: ${this.escapeHtml(err.message)}</div>`;
+        }
+      };
+
+      const loadFlags = async () => {
+        const flagsBody = document.getElementById('ac-flags-body');
+        if (!flagsBody) return;
+        try {
+          const flags = await this.apiFetch('/api/anticheat/flags');
+          const list = Array.isArray(flags) ? flags : (flags?.flags || []);
+          if (!list.length) {
+            flagsBody.innerHTML = '<tr><td colspan="4" class="text-xs text-stalker-muted">No recent anti-cheat flags recorded.</td></tr>';
+            return;
+          }
+          flagsBody.innerHTML = list.slice(0, 10).map(f => {
+            const sev = (f.severity || 'MEDIUM').toUpperCase();
+            const badgeCls = sev === 'HIGH' || sev === 'CRITICAL' ? 'badge-red' : 'badge-yellow';
+            return `
+              <tr>
+                <td class="text-xs">${this.escapeHtml(f.callsign || f.account_id || 'UNKNOWN')}</td>
+                <td class="text-xs">${this.escapeHtml(f.flag_type || f.reason || 'INTEGRITY')}</td>
+                <td><span class="badge ${badgeCls} text-xs">${this.escapeHtml(sev)}</span></td>
+                <td class="tabular text-xs text-stalker-muted">${this.escapeHtml(f.created_at || 'RECENT')}</td>
+              </tr>`;
+          }).join('');
+        } catch (err) {
+          flagsBody.innerHTML = `<tr><td colspan="4" class="text-xs text-red-400">Unable to fetch flags: ${this.escapeHtml(err.message)}</td></tr>`;
+        }
+      };
+
+      setTimeout(() => {
+        runAttestation();
+        loadFlags();
+        document.getElementById('btn-rerun-attest')?.addEventListener('click', runAttestation);
+      }, 50);
+    }
+
+    // 5. Honors / Achievements & Contracts
+    openAchievements() {
+      const acc = this.currentAccount;
+      const mmr = acc?.mmr ?? 1000;
+      const profileCard = acc
+        ? `
+          <div class="grid grid-cols-4 gap-3 bg-white/[0.03] border border-white/[0.08] p-3.5 rounded-sm mb-4">
+            <div>
+              <div class="text-xs text-stalker-muted font-space-grotesk">MMR</div>
+              <div class="text-base font-bold text-[#C084FC] tabular">${mmr}</div>
+            </div>
+            <div>
+              <div class="text-xs text-stalker-muted font-space-grotesk">RANK TIER</div>
+              <div class="text-sm font-bold text-white">${this.escapeHtml(acc.rank_tier || 'ROOKIE')}</div>
+            </div>
+            <div>
+              <div class="text-xs text-stalker-muted font-space-grotesk">FACTION</div>
+              <div class="text-sm font-bold text-white">${this.escapeHtml(acc.faction || 'Loners')}</div>
+            </div>
+            <div>
+              <div class="text-xs text-stalker-muted font-space-grotesk">CLAN TAG</div>
+              <div class="text-sm font-bold text-white">${acc.clan_tag ? `[${this.escapeHtml(acc.clan_tag)}]` : 'NONE'}</div>
+            </div>
+          </div>`
+        : `<div class="text-xs text-stalker-muted bg-white/[0.03] border border-white/[0.08] p-3 rounded-sm mb-4">Login to sync your live MMR, Rank Tier, Faction, and Clan Honors.</div>`;
+
+      const html = `
+        ${profileCard}
+        <div class="space-y-3">
+          <div class="flex justify-between items-center border-b border-white/[0.06] pb-2">
+            <span class="text-stalker-text">First Extraction (Pripyat)</span>
+            <span class="badge badge-green text-xs">UNLOCKED</span>
+          </div>
+          <div class="flex justify-between items-center border-b border-white/[0.06] pb-2">
+            <span class="text-stalker-text">Zone Veteran (1200+ MMR)</span>
+            <span class="badge ${mmr >= 1200 ? 'badge-green' : 'badge-purple'} text-xs tabular">${mmr >= 1200 ? 'UNLOCKED' : `${mmr} / 1200`}</span>
+          </div>
+          <div class="flex justify-between items-center border-b border-white/[0.06] pb-2">
+            <span class="text-stalker-text">Squad Allegiance (Join a Clan)</span>
+            <span class="badge ${acc?.clan_tag ? 'badge-green' : 'badge-purple'} text-xs">${acc?.clan_tag ? 'UNLOCKED' : 'LOCKED'}</span>
           </div>
           <div class="flex justify-between items-center">
             <span class="text-stalker-text">100-Player Lobby Veteran</span>
-            <span class="tabular text-stalker-muted">LOCKED</span>
+            <span class="tabular text-xs text-stalker-muted">LOCKED</span>
           </div>
         </div>`;
       this.openModal('ACHIEVEMENTS // ZONE HONORS', html);
     }
 
-    openContracts() {
+    async openContracts() {
+      let servers = [];
+      try {
+        const res = await this.apiFetch('/api/servers/list');
+        if (Array.isArray(res)) servers = res;
+      } catch {
+        servers = [];
+      }
+
+      const totalPlayers = servers.reduce((sum, s) => sum + (s.current_players || 0), 0);
+      const serverListHtml = servers.length
+        ? servers.slice(0, 4).map(s => `
+            <div class="flex justify-between items-center text-xs border-b border-white/[0.05] py-1.5">
+              <span class="text-white font-medium">${this.escapeHtml(s.name)}</span>
+              <span class="tabular text-[#C084FC]">${s.current_players}/${s.max_players} online</span>
+            </div>`).join('')
+        : '<div class="text-xs text-stalker-muted">No live 60Hz servers reported by Control-Plane.</div>';
+
       const html = `
-        <div class="p-4">
-          <p class="text-stalker-muted text-sm leading-relaxed">
-            Complete daily objectives in active 60Hz servers to earn Syndicate Points.
-          </p>
+        <div class="space-y-4 custom-scrollbar max-h-96 overflow-y-auto pr-1">
+          <div class="bg-white/[0.03] border border-white/[0.08] p-3.5 rounded-sm space-y-2">
+            <div class="flex justify-between items-center">
+              <span class="font-space-grotesk text-xs font-bold text-white">LIVE ZONE POPULATION</span>
+              <span class="badge badge-purple text-xs tabular">${servers.length} NODES · ${totalPlayers} STALKERS</span>
+            </div>
+            ${serverListHtml}
+          </div>
+
+          <div class="space-y-2.5">
+            <div class="font-space-grotesk text-xs font-bold text-white">ACTIVE DAILY CONTRACTS</div>
+            <div class="bg-white/[0.03] border border-white/[0.08] p-3 rounded-sm flex justify-between items-center">
+              <div>
+                <div class="text-sm font-semibold text-white">Pripyat Artifact Sweep</div>
+                <div class="text-xs text-stalker-muted">Extract 2 artifacts from anomaly fields</div>
+              </div>
+              <span class="badge badge-purple text-xs tabular">+250 SP</span>
+            </div>
+            <div class="bg-white/[0.03] border border-white/[0.08] p-3 rounded-sm flex justify-between items-center">
+              <div>
+                <div class="text-sm font-semibold text-white">60Hz Survivalist</div>
+                <div class="text-xs text-stalker-muted">Survive 15 minutes in a ranked BR match</div>
+              </div>
+              <span class="badge badge-purple text-xs tabular">+400 SP</span>
+            </div>
+          </div>
         </div>`;
       this.openModal('DAILY ZONE CONTRACTS', html);
     }
@@ -713,6 +1487,7 @@
 
     // Background Effects
     initBackgroundSlideshow() {
+      if (window.matchMedia('(prefers-reduced-motion: reduce)').matches) return;
       const slides = document.querySelectorAll('.bg-slide');
       if (slides.length > 1) {
         let slideIdx = 0;
@@ -727,6 +1502,10 @@
     initSnowEffect() {
       const canvas = document.getElementById('snow-canvas');
       if (!canvas) return;
+      if (window.matchMedia('(prefers-reduced-motion: reduce)').matches) {
+        canvas.style.display = 'none';
+        return;
+      }
 
       const ctx = canvas.getContext('2d');
       const flakes = Array.from({ length: 48 }, () => ({
@@ -836,10 +1615,16 @@
           
           switch(tab) {
             case 'deploy':
-              this.showProgress(`DEPLOYING TO ${this.selectedIp}:${this.selectedPort}`, 100);
+              this.openDeployModal();
               break;
             case 'nodes':
               this.openServerBrowser();
+              break;
+            case 'loadout':
+              this.openLoadoutModal();
+              break;
+            case 'comms':
+              this.openCommsModal();
               break;
             case 'settings':
               this.openSettings();
@@ -857,6 +1642,11 @@
         });
       });
 
+      // Live queue banner cancel button
+      document.getElementById('mm-banner-cancel')?.addEventListener('click', () => {
+        this.cancelMatchmaking();
+      });
+
       // Auth button
       document.getElementById('btn-auth-action')?.addEventListener('click', () => {
         if (this.currentAccount) {
@@ -870,21 +1660,13 @@
         }
       });
 
-      // Utility buttons
-      document.getElementById('btn-verify-nav')?.addEventListener('click', async () => {
-        if (!this.sessionToken) {
-          this.showProgress('SHA-256 VERIFIED (LOCAL)', 100);
-          return;
-        }
-        try {
-          const att = await this.apiFetch('/api/anticheat/attest', {
-            method: 'POST',
-            body: JSON.stringify({ client_hash: 'sha256:launcher-verified', integrity_ok: true }),
-          });
-          this.showProgress(`AC ATTESTED (${att.attestation_id.slice(0, 10)})`, 100);
-        } catch {
-          this.showProgress('SHA-256 VERIFIED (OFFLINE)', 100);
-        }
+      // Anti-cheat telemetry & integrity triggers
+      document.getElementById('ac-badge')?.addEventListener('click', () => {
+        this.openAntiCheatModal();
+      });
+
+      document.getElementById('btn-verify-nav')?.addEventListener('click', () => {
+        this.openAntiCheatModal();
       });
 
       document.getElementById('btn-quit-nav')?.addEventListener('click', () => {

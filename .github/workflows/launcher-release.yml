@@ -1,0 +1,86 @@
+name: Build & Release Launcher
+
+on:
+  push:
+    tags:
+      - "launcher-v*"
+      - "v*"
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    name: Build Launcher (${{ matrix.platform }})
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: ubuntu-latest
+            platform: linux
+            build_cmd: npm run build:linux
+            artifact_name: launcher-linux
+          - os: windows-latest
+            platform: windows
+            build_cmd: npm run build:win
+            artifact_name: launcher-windows
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 30
+    defaults:
+      run:
+        working-directory: Launcher-AntiCheat/Launcher/ui
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: "20"
+          cache: "npm"
+          cache-dependency-path: Launcher-AntiCheat/Launcher/ui/package-lock.json
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Build launcher packages
+        run: ${{ matrix.build_cmd }}
+
+      - name: Upload launcher artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: ${{ matrix.artifact_name }}
+          path: |
+            Launcher-AntiCheat/Launcher/ui/dist/*.AppImage
+            Launcher-AntiCheat/Launcher/ui/dist/*.deb
+            Launcher-AntiCheat/Launcher/ui/dist/*.exe
+            Launcher-AntiCheat/Launcher/ui/dist/*.blockmap
+            Launcher-AntiCheat/Launcher/ui/dist/latest*.yml
+          if-no-files-found: error
+          retention-days: 14
+
+  release:
+    name: Publish GitHub Release
+    needs: build
+    if: startsWith(github.ref, 'refs/tags/')
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - name: Download build artifacts
+        uses: actions/download-artifact@v4
+        with:
+          path: release-artifacts
+          merge-multiple: true
+
+      - name: Attach installers to GitHub Release
+        uses: softprops/action-gh-release@v2
+        with:
+          files: |
+            release-artifacts/*.AppImage
+            release-artifacts/*.deb
+            release-artifacts/*.exe
+            release-artifacts/*.blockmap
+            release-artifacts/latest*.yml
+          generate_release_notes: true

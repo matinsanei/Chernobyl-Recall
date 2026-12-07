@@ -50,9 +50,31 @@
       transition: transform 0.14s ease, color 0.14s ease;
     }
     
-    .nav-item-hover:hover {
-      transform: translateX(6px);
-      color: white;
+    @media (hover: hover) {
+      .nav-item-hover:hover {
+        transform: translateX(6px);
+        color: white;
+      }
+
+      .win-btn:hover {
+        background: var(--purple);
+        border-color: var(--purple);
+      }
+
+      .win-close:hover {
+        background: var(--white);
+        color: var(--bg-black);
+        border-color: var(--white);
+      }
+    }
+
+    @media (prefers-reduced-motion: reduce) {
+      .nav-item-hover {
+        transition: color 0.14s ease;
+      }
+      .nav-item-hover:hover {
+        transform: none;
+      }
     }
     
     .purple-glow {
@@ -89,17 +111,6 @@
       place-items: center;
       transition: background 0.12s ease, border-color 0.12s ease;
     }
-    
-    .win-btn:hover {
-      background: var(--purple);
-      border-color: var(--purple);
-    }
-    
-    .win-close:hover {
-      background: var(--white);
-      color: var(--bg-black);
-      border-color: var(--white);
-    }
   </style>
 </head>
 <body class="bg-stalker-black text-stalker-text font-dinish h-screen overflow-hidden m-0 p-0">
@@ -117,7 +128,7 @@
   <canvas id="snow-canvas" class="snow-canvas" aria-hidden="true"></canvas>
 
   <!-- Main UI Container -->
-  <div class="relative z-10 h-screen flex flex-col p-5 pb-4">
+  <div id="app-shell" class="relative z-10 h-screen flex flex-col p-5 pb-4">
     <!-- Top Bar -->
     <header class="drag-region flex justify-between items-start mb-8">
       <!-- Brand -->
@@ -139,7 +150,7 @@
             <span id="game-path-badge" style="font-family: 'Space Grotesk', monospace; font-size: 0.72rem; color: var(--text-muted);" class="tabular">GAME: SCANNING...</span>
           </div>
           <div class="flex gap-2">
-            <span id="ac-badge" class="badge badge-purple" style="font-size: 0.7rem;">AC: INTEGRITY + SERVER</span>
+            <button type="button" id="ac-badge" class="badge badge-purple cursor-pointer border-0" aria-label="Open Anti-Cheat and File Integrity Telemetry" style="font-size: 0.7rem;">AC: INTEGRITY + SERVER</button>
             <span class="glass badge" style="font-size: 0.7rem; color: var(--white);">60HZ // 24MS</span>
           </div>
         </div>
@@ -156,29 +167,35 @@
     <!-- Main Content -->
     <main class="flex-1 grid grid-cols-3 items-center gap-6" style="grid-template-columns: 280px 1fr 290px;">
       <!-- Left Navigation -->
-      <nav class="flex flex-col items-start gap-1">
-        <button class="nav-item-hover bg-transparent border-0 text-white text-left cursor-pointer" 
+      <nav aria-label="Launcher Navigation" class="flex flex-col items-start gap-1">
+        <button type="button" class="nav-item-hover bg-transparent border-0 text-white text-left cursor-pointer" 
                 data-tab="deploy" data-active="true" 
                 style="font-family: 'Solide Mirage', 'Unbounded', sans-serif; font-weight: 700; font-size: 3.1rem; line-height: 1.05; margin-bottom: 4px; color: white;">DEPLOY</button>
-        <button class="nav-item-hover bg-transparent border-0 text-white text-opacity-76 text-left cursor-pointer" 
+        <button type="button" class="nav-item-hover bg-transparent border-0 text-white text-opacity-76 text-left cursor-pointer" 
                 data-tab="nodes" 
                 style="font-family: 'Solide Mirage', 'Space Grotesk', sans-serif; font-weight: 600; font-size: 1.75rem; line-height: 1.25;">ZONE NODES</button>
-        <button class="nav-item-hover bg-transparent border-0 text-white text-opacity-76 text-left cursor-pointer" 
+        <button type="button" class="nav-item-hover bg-transparent border-0 text-white text-opacity-76 text-left cursor-pointer" 
+                data-tab="loadout" 
+                style="font-family: 'Solide Mirage', 'Space Grotesk', sans-serif; font-weight: 600; font-size: 1.75rem; line-height: 1.25;">LOADOUT</button>
+        <button type="button" class="nav-item-hover bg-transparent border-0 text-white text-opacity-76 text-left cursor-pointer" 
                 data-tab="settings" 
                 style="font-family: 'Solide Mirage', 'Space Grotesk', sans-serif; font-weight: 600; font-size: 1.75rem; line-height: 1.25;">SETTINGS</button>
         <div style="height: 10px;"></div>
-        <button class="nav-item-hover bg-transparent border-0 text-stalker-muted text-left cursor-pointer" 
+        <button type="button" class="nav-item-hover bg-transparent border-0 text-stalker-muted text-left cursor-pointer" 
+                data-tab="comms" 
+                style="font-family: 'Space Grotesk', sans-serif; font-weight: 500; font-size: 0.88rem; line-height: 1.55;">COMMS</button>
+        <button type="button" class="nav-item-hover bg-transparent border-0 text-stalker-muted text-left cursor-pointer" 
                 data-tab="contracts" 
                 style="font-family: 'Space Grotesk', sans-serif; font-weight: 500; font-size: 0.88rem; line-height: 1.55;">CONTRACTS</button>
-        <button class="nav-item-hover bg-transparent border-0 text-stalker-muted text-left cursor-pointer" 
+        <button type="button" class="nav-item-hover bg-transparent border-0 text-stalker-muted text-left cursor-pointer" 
                 data-tab="clan" 
                 style="font-family: 'Space Grotesk', sans-serif; font-weight: 500; font-size: 0.88rem; line-height: 1.55;">CLAN MASTER</button>
-        <button class="nav-item-hover bg-transparent border-0 text-stalker-muted text-left cursor-pointer" 
+        <button type="button" class="nav-item-hover bg-transparent border-0 text-stalker-muted text-left cursor-pointer" 
                 data-tab="achievements" 
                 style="font-family: 'Space Grotesk', sans-serif; font-weight: 500; font-size: 0.88rem; line-height: 1.55;">ACHIEVEMENTS</button>
-        <button id="btn-verify-nav" class="nav-item-hover bg-transparent border-0 text-stalker-muted text-left cursor-pointer" 
+        <button type="button" id="btn-verify-nav" class="nav-item-hover bg-transparent border-0 text-stalker-muted text-left cursor-pointer" 
                 style="font-family: 'Space Grotesk', sans-serif; font-weight: 500; font-size: 0.88rem; line-height: 1.55;">VERIFY SHA-256</button>
-        <button id="btn-quit-nav" class="nav-item-hover bg-transparent border-0 text-stalker-muted text-left cursor-pointer" 
+        <button type="button" id="btn-quit-nav" class="nav-item-hover bg-transparent border-0 text-stalker-muted text-left cursor-pointer" 
                 style="font-family: 'Space Grotesk', sans-serif; font-weight: 500; font-size: 0.88rem; line-height: 1.55;">QUIT</button>
       </nav>
 
@@ -189,8 +206,19 @@
 
         <!-- Bottom Center Bar -->
         <div class="flex flex-col items-center gap-2.5">
+          <!-- Live Matchmaking Queue Banner -->
+          <div id="mm-queue-banner" class="glass border border-stalker-purple px-4 py-2 flex items-center gap-4 hidden" role="status" aria-live="polite">
+            <div class="flex items-center gap-2">
+              <span class="mm-pulse-dot" aria-hidden="true"></span>
+              <span id="mm-banner-text" class="font-space-grotesk text-xs font-semibold tracking-wider text-white">QUEUING</span>
+            </div>
+            <span id="mm-banner-timer" class="tabular text-xs font-bold text-[#C084FC]">00:00</span>
+            <span id="mm-banner-pos" class="tabular text-xs text-stalker-muted">POS #--</span>
+            <button type="button" id="mm-banner-cancel" class="btn-outline btn-small text-xs" aria-label="Cancel Matchmaking Queue">CANCEL QUEUE</button>
+          </div>
+
           <!-- Progress Indicator -->
-          <div id="progress-wrap" class="glass border border-stalker-purple px-3.5 py-1.5 text-xs flex gap-3 hidden">
+          <div id="progress-wrap" class="glass border border-stalker-purple px-3.5 py-1.5 text-xs flex gap-3 hidden" role="status" aria-live="polite">
             <span id="progress-stage">VERIFYING...</span>
             <span id="progress-pct" class="tabular">0%</span>
           </div>
@@ -266,12 +294,12 @@
 
   <!-- Modal Template -->
   <template id="modal-template">
-    <div class="modal-container">
+    <div class="modal-container" role="dialog" aria-modal="true" aria-labelledby="modal-title">
       <div class="modal-backdrop" id="modal-backdrop"></div>
       <div class="modal modal-enter">
         <div class="flex justify-between items-center mb-5 pb-3 border-b border-white/10">
           <h2 id="modal-title" style="font-family: 'Solide Mirage', 'Unbounded', sans-serif; font-weight: 700; font-size: 1.25rem; color: var(--white); letter-spacing: 0.05em; margin: 0;"></h2>
-          <button id="modal-close" class="btn-icon">✕</button>
+          <button type="button" id="modal-close" class="btn-icon" aria-label="Close modal">✕</button>
         </div>
         <div class="modal-content" id="modal-content"></div>
       </div>
