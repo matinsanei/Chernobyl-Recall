@@ -2,9 +2,28 @@ import { useEffect, useId, useState } from 'react';
 import { motion } from 'framer-motion';
 import opentype from 'opentype.js';
 
+function loadFontBuffer(url) {
+  return new Promise((resolve, reject) => {
+    const xhr = new XMLHttpRequest();
+    xhr.open('GET', url, true);
+    xhr.responseType = 'arraybuffer';
+    xhr.onload = () => {
+      if (xhr.status === 200 || xhr.status === 0) {
+        if (xhr.response && xhr.response.byteLength > 0) {
+          resolve(xhr.response);
+          return;
+        }
+      }
+      reject(new Error(`Failed to load font: ${url} (status ${xhr.status})`));
+    };
+    xhr.onerror = () => reject(new Error(`Network error loading font: ${url}`));
+    xhr.send();
+  });
+}
+
 export function Signature({
   text = 'Signature',
-  color = 'currentColor',
+  color = '#FFFFFF',
   fontSize = 32,
   duration = 1.5,
   delay = 0,
@@ -38,7 +57,8 @@ export function Signature({
 
         for (const path of fontPaths) {
           try {
-            font = await opentype.load(path);
+            const buffer = await loadFontBuffer(path);
+            font = opentype.parse(buffer);
             if (font) break;
           } catch {
             // Try next path
@@ -134,7 +154,6 @@ export function Signature({
           stroke={color}
           strokeWidth={2}
           fill="none"
-          style={{ transition: 'stroke 450ms cubic-bezier(0.22, 1, 0.36, 1)' }}
           variants={variants}
           transition={{
             pathLength: {
@@ -155,12 +174,7 @@ export function Signature({
 
       <g mask={`url(#${maskId})`}>
         {paths.map((d, i) => (
-          <path
-            key={i}
-            d={d}
-            fill={color}
-            style={{ transition: 'fill 450ms cubic-bezier(0.22, 1, 0.36, 1)' }}
-          />
+          <path key={i} d={d} fill={color} />
         ))}
       </g>
     </motion.svg>
@@ -168,89 +182,40 @@ export function Signature({
 }
 
 export function SignatureSplash({ text = 'Chernobyl', onComplete }) {
-  // Phases: 'draw' -> 'blue' -> 'exit'
-  const [phase, setPhase] = useState('draw');
+  const [exiting, setExiting] = useState(false);
 
   useEffect(() => {
     const charCount = Math.max(text.length, 1);
     const drawFinishMs = Math.round((0.1 + (charCount - 1) * 0.2 + 0.85) * 1000);
 
-    const blueTimer = setTimeout(() => setPhase('blue'), drawFinishMs + 250);
-    const exitTimer = setTimeout(() => setPhase('exit'), drawFinishMs + 1150);
+    const exitTimer = setTimeout(() => setExiting(true), drawFinishMs + 600);
     const doneTimer = setTimeout(() => {
       if (onComplete) onComplete();
-    }, drawFinishMs + 1700);
+    }, drawFinishMs + 1150);
 
     return () => {
-      clearTimeout(blueTimer);
       clearTimeout(exitTimer);
       clearTimeout(doneTimer);
     };
   }, [text, onComplete]);
 
-  const activeColor = phase === 'draw' ? '#F8FAFC' : '#38BDF8';
-
   return (
     <div
-      className="fixed inset-0 z-[100] flex flex-col items-center justify-center bg-[#06060b] select-none transition-all duration-[550ms] ease-out"
+      className="fixed inset-0 z-[100] flex items-center justify-center bg-[#06060b] select-none transition-all duration-[550ms] ease-out"
       style={{
-        opacity: phase === 'exit' ? 0 : 1,
-        transform: phase === 'exit' ? 'scale(1.04)' : 'scale(1)',
-        pointerEvents: phase === 'exit' ? 'none' : 'auto',
+        opacity: exiting ? 0 : 1,
+        transform: exiting ? 'scale(1.04)' : 'scale(1)',
+        pointerEvents: exiting ? 'none' : 'auto',
       }}
     >
-      {/* Subtle ambient glow that shifts to electric blue */}
-      <div
-        className="pointer-events-none absolute w-[560px] h-[240px] rounded-full blur-[95px] transition-all duration-700"
-        style={{
-          background:
-            phase === 'draw'
-              ? 'radial-gradient(circle, rgba(168, 85, 247, 0.18), transparent 70%)'
-              : 'radial-gradient(circle, rgba(56, 189, 248, 0.32), transparent 70%)',
-        }}
+      <Signature
+        text={text}
+        color="#FFFFFF"
+        fontSize={96}
+        duration={0.85}
+        delay={0.1}
+        className="max-w-[90vw] h-auto"
       />
-
-      {/* Exact Componentry Signature SVG */}
-      <div
-        className="relative flex flex-col items-center justify-center px-8 transition-all duration-500"
-        style={{
-          filter:
-            phase === 'blue' || phase === 'exit'
-              ? 'drop-shadow(0 0 22px rgba(56, 189, 248, 0.55))'
-              : 'drop-shadow(0 0 10px rgba(248, 250, 252, 0.12))',
-        }}
-      >
-        <Signature
-          text={text}
-          color={activeColor}
-          fontSize={96}
-          duration={0.85}
-          delay={0.1}
-          className="max-w-[90vw] h-auto"
-        />
-
-        <div
-          className="mt-1 flex items-center gap-3 transition-all duration-500"
-          style={{
-            opacity: phase === 'draw' ? 0.55 : 0.95,
-          }}
-        >
-          <span
-            className="h-px w-10 transition-colors duration-500"
-            style={{ backgroundColor: phase === 'draw' ? '#7c3aed' : '#38BDF8' }}
-          />
-          <span
-            className="text-[11px] font-semibold tracking-[0.38em] uppercase transition-colors duration-500"
-            style={{ color: phase === 'draw' ? '#a1a1aa' : '#7dd3fc' }}
-          >
-            Recall // Tactical Uplink
-          </span>
-          <span
-            className="h-px w-10 transition-colors duration-500"
-            style={{ backgroundColor: phase === 'draw' ? '#7c3aed' : '#38BDF8' }}
-          />
-        </div>
-      </div>
     </div>
   );
 }
