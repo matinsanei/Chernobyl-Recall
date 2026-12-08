@@ -300,153 +300,96 @@ export default function PlayPage({
   const isAuthed = Boolean(account && sessionToken);
 
   return (
-    <div className="h-full overflow-y-auto custom-scrollbar px-8 py-6">
-      <div className="max-w-7xl mx-auto grid grid-cols-1 lg:grid-cols-12 gap-6">
-        {/* LEFT / CENTER HERO AREA */}
-        <div className="lg:col-span-8 flex flex-col gap-5">
-          {/* Season 01 Tactical Briefing */}
-          <section className="relative overflow-hidden rounded-sm border border-white/10 bg-[#09090D]/85 backdrop-blur-md p-6">
-            <div
-              className="pointer-events-none absolute -top-24 -right-24 h-64 w-64 rounded-full opacity-25 blur-3xl"
-              style={{ background: 'radial-gradient(circle, #7303F7 0%, transparent 70%)' }}
-            />
-            <div className="relative flex flex-wrap items-center justify-between gap-3 mb-3">
-              <div className="inline-flex items-center gap-2 px-2.5 py-1 rounded-sm bg-[#7303F7]/20 border border-[#7303F7]/50 text-[#C084FC] text-[11px] font-semibold tracking-widest uppercase">
-                <span className="h-2 w-2 rounded-full bg-[#C084FC] animate-pulse" />
-                SEASON 01 // TACTICAL BRIEFING
-              </div>
-              <span className="text-xs font-mono text-zinc-400">
-                UE 5.5.4 // BUILD 0.1.0-RC
-              </span>
+    <div className="h-full overflow-y-auto custom-scrollbar px-8 py-6 flex flex-col justify-between">
+      <div className="max-w-7xl w-full mx-auto flex-1 flex flex-col lg:flex-row items-stretch lg:items-end justify-between gap-8 pb-2">
+        {/* LEFT / CENTER: OPEN CINEMATIC HERO (lets the Zone artwork breathe!) */}
+        <div className="flex-1 flex flex-col justify-between min-h-full py-2 max-w-2xl">
+          {/* Top-left minimal briefing header (no heavy box) */}
+          <div className="space-y-3">
+            <div className="inline-flex items-center gap-2 px-2.5 py-1 rounded-[2px] bg-[#09090D]/60 backdrop-blur-sm border border-[#7303F7]/50 text-[#C084FC] text-[11px] font-semibold tracking-widest uppercase">
+              <span className="h-2 w-2 rounded-full bg-[#C084FC] animate-pulse" />
+              SEASON 01 // PRIPYAT EXTRACTION
             </div>
-
-            <h1 className="relative text-2xl sm:text-3xl font-bold tracking-wider text-white uppercase mb-2">
+            <h1 className="text-4xl sm:text-5xl font-extrabold tracking-wide text-white uppercase drop-shadow-[0_4px_24px_rgba(0,0,0,0.85)]">
               CHORNOBYL: <span className="text-[#C084FC]">RECALL</span>
             </h1>
-            <p className="relative text-sm text-zinc-300 max-w-2xl leading-relaxed mb-5">
-              Emission levels spiking across Sector 4 Pripyat. Drop in solo or with a 4-operator
-              squad, secure anomalous artifacts, and extract before the Zone closes.
+            <p className="text-sm text-zinc-200/90 max-w-lg leading-relaxed drop-shadow-[0_2px_10px_rgba(0,0,0,0.9)]">
+              Drop into Sector 4 Pripyat solo or with a 4-operator squad. Secure anomalous
+              artifacts and extract before the Zone closes.
             </p>
+          </div>
 
-            {/* Selected Target Node Summary */}
-            <div className="relative flex flex-wrap items-center justify-between gap-4 rounded-sm border border-white/10 bg-white/[0.03] px-4 py-3">
-              <div className="flex items-center gap-3 min-w-0">
-                <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-sm bg-[#7303F7]/20 border border-[#7303F7]/40 text-[#C084FC]">
-                  <BareMetalServer size={18} />
-                </div>
-                <div className="min-w-0">
-                  <div className="text-[11px] uppercase tracking-wider text-zinc-400">
-                    SELECTED TARGET NODE
-                  </div>
-                  <div className="truncate text-sm font-semibold text-white">
-                    {targetNode.name}
-                  </div>
-                  <div className="text-xs font-mono text-[#C084FC] tabular-nums">
-                    {targetNode.ip}:{targetNode.port}
-                    {targetNode.pingMs ? ` // ${targetNode.pingMs}ms` : ''}
-                  </div>
-                </div>
-              </div>
+          {/* Bottom-left compact Deployment Strip */}
+          <div className="mt-8 space-y-3">
+            {/* Compact Target Node + Region + Mode pills */}
+            <div className="flex flex-wrap items-center gap-2">
               <button
                 type="button"
                 onClick={() => onNavigate?.('nodes')}
-                className="shrink-0 px-3.5 py-2 rounded-sm border border-white/15 bg-white/[0.04] hover:border-[#C084FC]/60 hover:bg-[#7303F7]/15 text-xs font-semibold tracking-wider text-white transition"
+                className="inline-flex items-center gap-2 px-3 py-1.5 rounded-[2px] bg-[#09090D]/70 backdrop-blur-md border border-white/15 hover:border-[#C084FC]/60 text-xs text-white transition"
               >
-                CHANGE NODE
+                <BareMetalServer size={14} className="text-[#C084FC]" />
+                <span className="font-semibold truncate max-w-[180px]">{targetNode.name}</span>
+                <span className="text-[10px] text-sky-300 font-mono">
+                  {targetNode.pingMs ? `${targetNode.pingMs}ms` : '60Hz'}
+                </span>
               </button>
-            </div>
-          </section>
 
-          {/* Region & Mode Selectors */}
-          <section className="rounded-sm border border-white/10 bg-[#09090D]/80 backdrop-blur-md p-5 space-y-5">
-            <div>
-              <div className="flex items-center gap-2 text-xs font-semibold tracking-widest text-zinc-400 uppercase mb-3">
-                <Globe size={15} className="text-[#C084FC]" />
-                DEPLOYMENT REGION
+              <div className="inline-flex rounded-[2px] bg-[#09090D]/70 backdrop-blur-md border border-white/15 p-0.5">
+                {REGIONS.map((r) => (
+                  <button
+                    key={r.id}
+                    type="button"
+                    disabled={mmActive}
+                    onClick={() => setRegion(r.id)}
+                    className={`px-2.5 py-1 text-[11px] font-bold tracking-wider rounded-[1px] transition ${
+                      region === r.id
+                        ? 'bg-[#7303F7] text-white'
+                        : 'text-zinc-300 hover:text-white'
+                    }`}
+                  >
+                    {r.label}
+                  </button>
+                ))}
               </div>
-              <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
-                {REGIONS.map((r) => {
-                  const active = region === r.id;
-                  return (
-                    <button
-                      key={r.id}
-                      type="button"
-                      disabled={mmActive}
-                      onClick={() => setRegion(r.id)}
-                      className={`text-left rounded-sm border p-3.5 transition ${
-                        active
-                          ? 'border-[#7303F7] bg-[#7303F7]/15 shadow-[0_0_20px_rgba(115,3,247,0.22)]'
-                          : 'border-white/10 bg-white/[0.02] hover:border-white/25 hover:bg-white/[0.04]'
-                      } ${mmActive ? 'opacity-60 cursor-not-allowed' : ''}`}
-                    >
-                      <div className="flex items-center justify-between mb-1">
-                        <span className="text-xs font-bold tracking-wider text-white">
-                          {r.label}
-                        </span>
-                        <span className="text-[11px] font-mono text-[#C084FC] tabular-nums">
-                          {r.ping}
-                        </span>
-                      </div>
-                      <div className="text-xs text-zinc-400">{r.location}</div>
-                    </button>
-                  );
-                })}
+
+              <div className="inline-flex rounded-[2px] bg-[#09090D]/70 backdrop-blur-md border border-white/15 p-0.5">
+                {MODES.map((m) => (
+                  <button
+                    key={m.id}
+                    type="button"
+                    disabled={mmActive}
+                    onClick={() => setMode(m.id)}
+                    className={`px-2.5 py-1 text-[11px] font-bold tracking-wider rounded-[1px] transition ${
+                      mode === m.id
+                        ? 'bg-[#7303F7] text-white'
+                        : 'text-zinc-300 hover:text-white'
+                    }`}
+                  >
+                    {m.label}
+                  </button>
+                ))}
               </div>
             </div>
 
-            <div>
-              <div className="flex items-center gap-2 text-xs font-semibold tracking-widest text-zinc-400 uppercase mb-3">
-                <Radar size={15} className="text-[#C084FC]" />
-                COMBAT MODE
-              </div>
-              <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
-                {MODES.map((m) => {
-                  const active = mode === m.id;
-                  return (
-                    <button
-                      key={m.id}
-                      type="button"
-                      disabled={mmActive}
-                      onClick={() => setMode(m.id)}
-                      className={`text-left rounded-sm border p-3.5 transition ${
-                        active
-                          ? 'border-[#7303F7] bg-[#7303F7]/15 shadow-[0_0_20px_rgba(115,3,247,0.22)]'
-                          : 'border-white/10 bg-white/[0.02] hover:border-white/25 hover:bg-white/[0.04]'
-                      } ${mmActive ? 'opacity-60 cursor-not-allowed' : ''}`}
-                    >
-                      <div className="text-xs font-bold tracking-wider text-white mb-1">
-                        {m.label}
-                      </div>
-                      <div className="text-[11px] font-mono text-zinc-400">{m.subtitle}</div>
-                    </button>
-                  );
-                })}
-              </div>
-            </div>
-          </section>
-
-          {/* Matchmaking Queue / Match Found / Primary CTA */}
-          <section className="rounded-sm border border-white/10 bg-[#09090D]/85 backdrop-blur-md p-5">
             {mmError && (
-              <div className="mb-4 flex items-center gap-2 rounded-sm border border-red-500/40 bg-red-500/10 px-3.5 py-2.5 text-xs text-red-300">
-                <WarningAlt size={16} className="shrink-0" />
+              <div className="flex items-center gap-2 rounded-[2px] border border-red-500/40 bg-red-500/15 backdrop-blur-md px-3.5 py-2 text-xs text-red-200">
+                <WarningAlt size={15} className="shrink-0" />
                 <span>{mmError}</span>
               </div>
             )}
 
+            {/* Action Bar */}
             {mmAssignment ? (
-              <div className="rounded-sm border border-sky-400/40 bg-sky-500/10 p-4 flex flex-wrap items-center justify-between gap-4">
+              <div className="rounded-[2px] border border-sky-400/45 bg-[#09090D]/80 backdrop-blur-md p-4 flex flex-wrap items-center justify-between gap-4">
                 <div>
-                  <div className="flex items-center gap-2 text-xs font-bold tracking-widest text-sky-300 uppercase mb-1">
-                    <CheckmarkFilled size={16} />
+                  <div className="flex items-center gap-2 text-xs font-bold tracking-widest text-sky-300 uppercase mb-0.5">
+                    <CheckmarkFilled size={15} />
                     MATCH FOUND // READY FOR INSERTION
                   </div>
                   <div className="text-sm font-semibold text-white">
                     Lobby {mmAssignment.lobby_id || 'PRIPYAT-01'} ({mmAssignment.server_host}:
                     {mmAssignment.server_port})
-                  </div>
-                  <div className="text-xs font-mono text-zinc-300 mt-0.5">
-                    MATCH ID: {mmAssignment.match_id || 'CR-LIVE'}
                   </div>
                 </div>
                 <button
@@ -457,85 +400,73 @@ export default function PlayPage({
                       lobby_id: mmAssignment.lobby_id,
                     })
                   }
-                  className="inline-flex items-center gap-2 px-5 py-2.5 rounded-sm bg-[#7303F7] hover:bg-[#8218ff] text-xs font-bold tracking-widest text-white uppercase shadow-[0_0_24px_rgba(115,3,247,0.45)] transition"
+                  className="btn-primary text-xs px-5 py-2.5"
                 >
                   <Rocket size={16} />
                   DEPLOY TO MATCH
                 </button>
               </div>
             ) : mmActive ? (
-              <div className="rounded-sm border border-[#7303F7]/60 bg-[#7303F7]/10 p-4 flex flex-wrap items-center justify-between gap-4">
-                <div className="flex items-center gap-4">
-                  <div className="flex h-11 w-11 items-center justify-center rounded-sm bg-[#7303F7]/25 border border-[#7303F7] text-[#C084FC]">
-                    <Renew size={20} className="animate-spin" />
+              <div className="rounded-[2px] border border-[#7303F7]/65 bg-[#09090D]/80 backdrop-blur-md p-3.5 flex flex-wrap items-center justify-between gap-4">
+                <div className="flex items-center gap-3">
+                  <div className="flex h-10 w-10 items-center justify-center rounded-[2px] bg-[#7303F7]/25 border border-[#7303F7] text-[#C084FC]">
+                    <Renew size={18} className="animate-spin" />
                   </div>
                   <div>
                     <div className="text-xs font-bold tracking-widest text-[#C084FC] uppercase">
                       SEARCHING FOR ZONE MATCH...
                     </div>
-                    <div className="flex items-center gap-3 mt-1 text-sm text-white font-mono tabular-nums">
+                    <div className="flex items-center gap-2.5 mt-0.5 text-xs text-white font-mono tabular-nums">
                       <span className="inline-flex items-center gap-1">
-                        <Time size={14} className="text-zinc-400" />
+                        <Time size={13} className="text-zinc-400" />
                         {mmElapsed}
                       </span>
                       <span className="text-zinc-500">|</span>
                       <span>POS #{mmPosition}</span>
                       <span className="text-zinc-500">|</span>
-                      <span className="text-xs text-zinc-300">
+                      <span className="text-zinc-300">
                         {region} // {mode}
                       </span>
                     </div>
                   </div>
                 </div>
-
                 <button
                   type="button"
                   onClick={handleCancelQueue}
-                  className="inline-flex items-center gap-1.5 px-4 py-2 rounded-sm border border-red-500/40 bg-red-500/10 hover:bg-red-500/20 text-xs font-bold tracking-wider text-red-300 uppercase transition"
+                  className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-[2px] border border-red-500/40 bg-red-500/10 hover:bg-red-500/20 text-xs font-bold tracking-wider text-red-300 uppercase transition"
                 >
-                  <Close size={15} />
-                  CANCEL QUEUE
+                  <Close size={14} />
+                  CANCEL
                 </button>
               </div>
             ) : (
-              <div className="flex flex-wrap items-center justify-between gap-4">
-                <div>
-                  <div className="text-xs font-semibold tracking-widest text-zinc-400 uppercase">
-                    READY TO DEPLOY
-                  </div>
-                  <div className="text-sm text-zinc-200 mt-0.5">
-                    {MODES.find((m) => m.id === mode)?.label} on{' '}
-                    <span className="text-[#C084FC] font-medium">{region}</span>
-                  </div>
-                </div>
-                <div className="flex flex-wrap items-center gap-3">
-                  <button
-                    type="button"
-                    onClick={handleQuickDeploy}
-                    className="inline-flex items-center gap-2 px-4 py-3 rounded-sm border border-white/15 bg-white/[0.04] hover:border-[#C084FC]/60 hover:bg-white/[0.08] text-xs font-bold tracking-widest text-white uppercase transition"
-                  >
-                    <Flash size={16} className="text-[#C084FC]" />
-                    QUICK-DEPLOY
-                  </button>
-                  <button
-                    type="button"
-                    disabled={isQueuing}
-                    onClick={handleFindMatch}
-                    className="inline-flex items-center gap-2 px-6 py-3 rounded-sm bg-[#7303F7] hover:bg-[#8218ff] disabled:opacity-60 text-xs font-bold tracking-widest text-white uppercase shadow-[0_0_24px_rgba(115,3,247,0.45)] transition"
-                  >
-                    <PlayFilledAlt size={16} />
-                    {isQueuing ? 'ENTERING QUEUE...' : 'FIND MATCH'}
-                  </button>
-                </div>
+              <div className="flex flex-wrap items-center gap-3">
+                <button
+                  type="button"
+                  disabled={isQueuing}
+                  onClick={handleFindMatch}
+                  className="btn-primary px-8 py-3.5 text-sm shadow-[0_0_30px_rgba(115,3,247,0.5)]"
+                >
+                  <PlayFilledAlt size={17} />
+                  {isQueuing ? 'ENTERING QUEUE...' : 'FIND MATCH'}
+                </button>
+                <button
+                  type="button"
+                  onClick={handleQuickDeploy}
+                  className="btn-secondary bg-[#09090D]/70 backdrop-blur-md px-5 py-3.5 text-xs"
+                >
+                  <Flash size={15} className="text-[#C084FC]" />
+                  QUICK-DEPLOY
+                </button>
               </div>
             )}
-          </section>
+          </div>
         </div>
 
-        {/* RIGHT SIDEBAR */}
-        <aside className="lg:col-span-4 flex flex-col gap-5">
+        {/* RIGHT SIDEBAR (Slim & Semi-Transparent) */}
+        <aside className="w-full lg:w-80 shrink-0 flex flex-col gap-3.5">
           {/* Operator Readiness Card */}
-          <section className="rounded-sm border border-white/10 bg-[#09090D]/85 backdrop-blur-md p-5">
+          <section className="rounded-[2px] border border-white/10 bg-[#09090D]/65 backdrop-blur-md p-4">
             <div className="flex items-center justify-between mb-4">
               <div className="flex items-center gap-2 text-xs font-semibold tracking-widest text-zinc-400 uppercase">
                 <UserAvatar size={15} className="text-[#C084FC]" />

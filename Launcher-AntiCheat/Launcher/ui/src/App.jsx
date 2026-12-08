@@ -131,31 +131,57 @@ export default function App() {
     resize();
     window.addEventListener('resize', resize);
 
-    const flakes = Array.from({ length: 42 }, () => ({
-      x: Math.random() * canvas.width,
-      y: Math.random() * canvas.height,
-      r: Math.random() * 1.6 + 0.6,
-      vx: (Math.random() - 0.5) * 0.35,
-      vy: Math.random() * 0.55 + 0.25,
-      alpha: Math.random() * 0.35 + 0.12,
-    }));
+    // 3 depth layers: crisp far snow, drifting mid snow, and sparse subtle radiation ash motes
+    const particles = Array.from({ length: 58 }, (_, i) => {
+      const layer = i < 24 ? 0 : i < 48 ? 1 : 2;
+      const isEmber = layer === 2 && i % 2 === 0;
+      return {
+        x: Math.random() * canvas.width,
+        y: Math.random() * canvas.height,
+        r: layer === 0 ? Math.random() * 0.9 + 0.5 : layer === 1 ? Math.random() * 1.4 + 0.9 : Math.random() * 1.8 + 1.2,
+        speedY: layer === 0 ? 0.22 + Math.random() * 0.22 : layer === 1 ? 0.48 + Math.random() * 0.35 : 0.35 + Math.random() * 0.4,
+        drift: (Math.random() - 0.5) * 0.22,
+        phase: Math.random() * Math.PI * 2,
+        freq: 0.0006 + Math.random() * 0.0009,
+        amp: layer === 0 ? 0.18 : layer === 1 ? 0.45 : 0.7,
+        alpha: layer === 0 ? 0.14 + Math.random() * 0.12 : layer === 1 ? 0.22 + Math.random() * 0.18 : 0.18 + Math.random() * 0.16,
+        isEmber,
+      };
+    });
 
-    const tick = () => {
+    const tick = (t) => {
       ctx.clearRect(0, 0, canvas.width, canvas.height);
-      for (const f of flakes) {
-        f.x += f.vx;
-        f.y += f.vy;
-        if (f.y > canvas.height) {
-          f.y = -4;
-          f.x = Math.random() * canvas.width;
-        }
-        if (f.x > canvas.width) f.x = 0;
-        if (f.x < 0) f.x = canvas.width;
+      const wind = Math.sin(t * 0.00025) * 0.28;
+      for (const p of particles) {
+        const sway = Math.sin(t * p.freq + p.phase) * p.amp;
+        p.x += p.drift + wind + sway * 0.35;
+        p.y += p.speedY;
 
-        ctx.beginPath();
-        ctx.arc(f.x, f.y, f.r, 0, Math.PI * 2);
-        ctx.fillStyle = `rgba(226, 214, 255, ${f.alpha})`;
-        ctx.fill();
+        if (p.y > canvas.height + 6) {
+          p.y = -6;
+          p.x = Math.random() * canvas.width;
+        }
+        if (p.x > canvas.width + 6) p.x = -6;
+        if (p.x < -6) p.x = canvas.width + 6;
+
+        // Soft fade near top & bottom edges
+        const edgeFade = Math.min(1, p.y / 60, (canvas.height - p.y) / 80);
+        const a = Math.max(0, p.alpha * edgeFade);
+
+        if (p.isEmber) {
+          const grad = ctx.createRadialGradient(p.x, p.y, 0, p.x, p.y, p.r * 2.4);
+          grad.addColorStop(0, `rgba(192, 132, 252, ${a})`);
+          grad.addColorStop(1, 'rgba(115, 3, 247, 0)');
+          ctx.fillStyle = grad;
+          ctx.beginPath();
+          ctx.arc(p.x, p.y, p.r * 2.4, 0, Math.PI * 2);
+          ctx.fill();
+        } else {
+          ctx.beginPath();
+          ctx.arc(p.x, p.y, p.r, 0, Math.PI * 2);
+          ctx.fillStyle = `rgba(226, 232, 240, ${a})`;
+          ctx.fill();
+        }
       }
       animId = window.requestAnimationFrame(tick);
     };
