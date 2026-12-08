@@ -1,8 +1,43 @@
-const { app, BrowserWindow, ipcMain, Menu, shell } = require('electron');
+const { app, BrowserWindow, ipcMain, Menu, Tray, nativeImage, shell } = require('electron');
 const path = require('path');
 const fs = require('fs');
 
 let mainWindow;
+let tray = null;
+let isQuitting = false;
+
+function showMainWindow() {
+  if (!mainWindow || mainWindow.isDestroyed()) {
+    createWindow();
+    return;
+  }
+  if (!mainWindow.isVisible()) mainWindow.show();
+  if (mainWindow.isMinimized()) mainWindow.restore();
+  mainWindow.focus();
+}
+
+function createTray() {
+  if (tray) return;
+  const iconPath = path.join(__dirname, 'assets', 'icon.png');
+  const icon = nativeImage.createFromPath(iconPath).resize({ width: 20, height: 20 });
+  tray = new Tray(icon);
+  tray.setToolTip('Chernobyl: Recall — Running in Background');
+  const contextMenu = Menu.buildFromTemplate([
+    { label: 'Open Chernobyl: Recall', click: () => showMainWindow() },
+    { label: 'Hide to Tray', click: () => mainWindow && !mainWindow.isDestroyed() && mainWindow.hide() },
+    { type: 'separator' },
+    {
+      label: 'Quit Launcher',
+      click: () => {
+        isQuitting = true;
+        app.quit();
+      }
+    }
+  ]);
+  tray.setContextMenu(contextMenu);
+  tray.on('click', () => showMainWindow());
+  tray.on('double-click', () => showMainWindow());
+}
 
 function createWindow() {
   // Create the browser window
@@ -31,11 +66,11 @@ function createWindow() {
     show: false
   });
 
-  // Load Vite dev server in development or the main HTML file in production
+  // Load Vite dev server in development or dist-ui/index.html in production
   if (process.env.VITE_DEV_SERVER_URL) {
     mainWindow.loadURL(process.env.VITE_DEV_SERVER_URL);
   } else {
-    mainWindow.loadFile('main.html');
+    mainWindow.loadFile(path.join('dist-ui', 'index.html'));
   }
 
   // Show window when ready
@@ -50,6 +85,14 @@ function createWindow() {
 
   // Deny unexpected new window / popup requests
   mainWindow.webContents.setWindowOpenHandler(() => ({ action: 'deny' }));
+
+  // Minimize to System Tray instead of quitting when user clicks X
+  mainWindow.on('close', (event) => {
+    if (!isQuitting) {
+      event.preventDefault();
+      mainWindow.hide();
+    }
+  });
 
   // Handle window closed
   mainWindow.on('closed', () => {
@@ -334,18 +377,24 @@ function getDefaultSettings() {
 }
 
 // App lifecycle
-app.whenReady().then(createWindow);
+app.whenReady().then(() => {
+  createTray();
+  createWindow();
+});
+
+app.on('before-quit', () => {
+  isQuitting = true;
+});
 
 app.on('window-all-closed', () => {
-  if (process.platform !== 'darwin') {
+  // Keep running in System Tray in background mode
+  if (isQuitting && process.platform !== 'darwin') {
     app.quit();
   }
 });
 
 app.on('activate', () => {
-  if (BrowserWindow.getAllWindows().length === 0) {
-    createWindow();
-  }
+  showMainWindow();
 });
 
 // Prevent multiple instances
@@ -355,9 +404,6 @@ if (!gotTheLock) {
   app.quit();
 } else {
   app.on('second-instance', () => {
-    if (mainWindow) {
-      if (mainWindow.isMinimized()) mainWindow.restore();
-      mainWindow.focus();
-    }
+    showMainWindow();
   });
 }

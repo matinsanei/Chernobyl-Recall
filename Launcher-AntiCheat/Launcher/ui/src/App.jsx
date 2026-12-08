@@ -8,6 +8,7 @@ import {
 import TopBar from './components/TopBar';
 import AuthModal from './components/AuthModal';
 import AntiCheatModal from './components/AntiCheatModal';
+import SignatureSplash from './components/SignatureSplash';
 import PlayPage from './pages/PlayPage';
 import ZoneNodesPage from './pages/ZoneNodesPage';
 import LoadoutPage from './pages/LoadoutPage';
@@ -43,6 +44,7 @@ export default function App() {
 
   const [authModal, setAuthModal] = useState({ open: false, mode: 'login' });
   const [antiCheatOpen, setAntiCheatOpen] = useState(false);
+  const [splashDone, setSplashDone] = useState(false);
 
   const [bgIndex, setBgIndex] = useState(0);
   const [settings, setSettings] = useState(() => loadSettings());
@@ -288,6 +290,11 @@ export default function App() {
             {toast.message}
           </div>
         </div>
+      )}
+
+      {/* Animated Signature Splash on Cold Boot */}
+      {!splashDone && (
+        <SignatureSplash text="Chernobyl" onComplete={() => setSplashDone(true)} />
       )}
 
       {/* Modals */}
