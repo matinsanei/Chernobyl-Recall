@@ -310,8 +310,11 @@ export default function PlayPage({
               <span className="h-2 w-2 rounded-full bg-[#C084FC] animate-pulse" />
               SEASON 01 // PRIPYAT EXTRACTION
             </div>
-            <h1 className="text-4xl sm:text-5xl font-extrabold tracking-wide text-white uppercase drop-shadow-[0_4px_24px_rgba(0,0,0,0.85)]">
-              CHORNOBYL: <span className="text-[#C084FC]">RECALL</span>
+            <h1 className="text-4xl sm:text-5xl font-extrabold tracking-wide text-white uppercase drop-shadow-[0_4px_24px_rgba(0,0,0,0.85)] leading-none">
+              CHORNOBYL:{' '}
+              <span className="font-rogenz font-normal text-5xl sm:text-6xl text-[#C084FC] tracking-wider">
+                RECALL
+              </span>
             </h1>
             <p className="text-sm text-zinc-200/90 max-w-lg leading-relaxed drop-shadow-[0_2px_10px_rgba(0,0,0,0.9)]">
               Drop into Sector 4 Pripyat solo or with a 4-operator squad. Secure anomalous
