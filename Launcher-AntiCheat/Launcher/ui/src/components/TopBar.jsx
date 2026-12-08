@@ -46,10 +46,10 @@ export default function TopBar({
             className="h-10 w-10 object-contain drop-shadow-[0_0_14px_rgba(115,3,247,0.65)] transition-transform duration-200 group-hover:scale-105"
           />
           <div className="inline-flex items-stretch border-2 border-white/90 rounded-[2px] overflow-hidden leading-none shadow-[0_0_16px_rgba(115,3,247,0.22)] transition-shadow duration-200 group-hover:shadow-[0_0_22px_rgba(192,132,252,0.45)]">
-            <span className="font-black px-2.5 py-1.5 text-[12px] tracking-[0.14em] text-white bg-black/80 flex items-center">
+            <span className="font-rogenz font-normal px-2.5 py-1.5 text-[13px] tracking-[0.12em] text-white bg-black/80 flex items-center">
               CHERNOBYL
             </span>
-            <span className="font-rogenz px-2.5 py-1.5 text-[13px] tracking-[0.12em] text-white bg-[#7303F7] flex items-center">
+            <span className="font-rogenz font-normal px-2.5 py-1.5 text-[13px] tracking-[0.12em] text-white bg-[#7303F7] flex items-center">
               RECALL
             </span>
           </div>
