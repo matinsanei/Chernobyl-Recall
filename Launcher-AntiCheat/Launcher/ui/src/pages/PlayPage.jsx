@@ -97,9 +97,81 @@ export default function PlayPage({
     }
   };
 
+  const startQueueTimers = (accountId, startedAtMs) => {
+    clearTimers();
+    startedAtRef.current = startedAtMs;
+    setMmElapsed(formatElapsed(Date.now() - startedAtMs));
+
+    clockTimerRef.current = setInterval(() => {
+      setMmElapsed(formatElapsed(Date.now() - (startedAtRef.current || Date.now())));
+    }, 1000);
+
+    pollTimerRef.current = setInterval(() => {
+      pollStatus(accountId);
+    }, 2000);
+  };
+
   useEffect(() => {
-    return () => clearTimers();
-  }, []);
+    let active = true;
+
+    if (!account?.id || !sessionToken) {
+      clearTimers();
+      setMmActive(false);
+      setMmAssignment(null);
+      setMmElapsed('00:00');
+      return () => {
+        active = false;
+        clearTimers();
+      };
+    }
+
+    async function restoreMatchmakingState() {
+      try {
+        const status = await apiFetch(
+          `/api/matchmaking/status?account_id=${encodeURIComponent(account.id)}`
+        );
+        if (!active || !status) return;
+
+        if (status.assignment || status.status === 'ASSIGNED') {
+          sessionStorage.removeItem('cr_queue_started_at');
+          clearTimers();
+          setMmActive(false);
+          setMmAssignment(status.assignment || null);
+          return;
+        }
+
+        const isQueued =
+          status.status === 'QUEUED' ||
+          status.queued === true ||
+          status.in_queue === true ||
+          (status.queue_position != null && status.status !== 'IDLE' && status.status !== 'CANCELLED');
+
+        if (isQueued) {
+          const storedStart = Number(sessionStorage.getItem('cr_queue_started_at'));
+          const startedAtMs =
+            Number.isFinite(storedStart) && storedStart > 0 ? storedStart : Date.now();
+          sessionStorage.setItem('cr_queue_started_at', String(startedAtMs));
+          setMmPosition(status.queue_position ?? status.position ?? 1);
+          setMmAssignment(null);
+          setMmActive(true);
+          startQueueTimers(account.id, startedAtMs);
+        } else {
+          sessionStorage.removeItem('cr_queue_started_at');
+          clearTimers();
+          setMmActive(false);
+        }
+      } catch {
+        // Ignore transient status check errors on mount
+      }
+    }
+
+    restoreMatchmakingState();
+
+    return () => {
+      active = false;
+      clearTimers();
+    };
+  }, [account?.id, sessionToken]);
 
   const handleToggleSetting = (key, label) => {
     setSettings((prev) => {
@@ -125,19 +197,31 @@ export default function PlayPage({
         const pos = status.queue_position ?? status.position ?? 1;
         setMmPosition(pos);
       }
-      if (status?.assignment) {
+      if (status?.assignment || status?.status === 'ASSIGNED') {
+        sessionStorage.removeItem('cr_queue_started_at');
         clearTimers();
         setMmActive(false);
-        setMmAssignment(status.assignment);
+        setMmAssignment(status.assignment || null);
         showToast?.('MATCH FOUND // DEPLOYING TO ZONE NODE', 'success');
-        launchGameClient?.(
-          status.assignment.server_host,
-          status.assignment.server_port,
-          {
-            match_id: status.assignment.match_id,
-            lobby_id: status.assignment.lobby_id,
-          }
-        );
+        if (status.assignment?.server_host) {
+          launchGameClient?.(
+            status.assignment.server_host,
+            status.assignment.server_port,
+            {
+              match_id: status.assignment.match_id,
+              lobby_id: status.assignment.lobby_id,
+            }
+          );
+        }
+      } else if (
+        status?.status === 'IDLE' ||
+        status?.status === 'CANCELLED' ||
+        status?.queued === false
+      ) {
+        sessionStorage.removeItem('cr_queue_started_at');
+        clearTimers();
+        setMmActive(false);
+        setMmElapsed('00:00');
       }
     } catch (err) {
       // Keep polling silently on transient network glitches
@@ -165,24 +249,16 @@ export default function PlayPage({
           account_id: account.id,
           callsign: account.callsign,
           mmr: account.mmr ?? 1000,
-          preferred_region: region,
+          region,
           party_size: selectedMode.partySize,
         }),
       });
 
-      clearTimers();
-      startedAtRef.current = Date.now();
-      setMmElapsed('00:00');
+      const startedAtMs = Date.now();
+      sessionStorage.setItem('cr_queue_started_at', String(startedAtMs));
       setMmPosition(1);
       setMmActive(true);
-
-      clockTimerRef.current = setInterval(() => {
-        setMmElapsed(formatElapsed(Date.now() - (startedAtRef.current || Date.now())));
-      }, 1000);
-
-      pollTimerRef.current = setInterval(() => {
-        pollStatus(account.id);
-      }, 2000);
+      startQueueTimers(account.id, startedAtMs);
 
       showToast?.(`QUEUED FOR ${selectedMode.label} (${region})`, 'info');
     } catch (err) {
@@ -195,6 +271,7 @@ export default function PlayPage({
   };
 
   const handleCancelQueue = async () => {
+    sessionStorage.removeItem('cr_queue_started_at');
     clearTimers();
     setMmActive(false);
     setMmElapsed('00:00');

@@ -6,7 +6,7 @@ import {
   Security,
   WarningAlt,
 } from '@carbon/icons-react';
-import { apiFetch } from '../api/client';
+import { apiFetch, getElectronAPI, loadSettings } from '../api/client';
 
 async function computeLocalIntegrityHash() {
   const payload = `CR-LAUNCHER-CLIENT:${navigator.userAgent}:v0.1.0`;
@@ -27,6 +27,10 @@ export default function AntiCheatModal({
   onOpenAuth,
 }) {
   const [localHash, setLocalHash] = useState('COMPUTING...');
+  const [localCheck, setLocalCheck] = useState({
+    ok: true,
+    label: 'CHECKING...',
+  });
   const [attestState, setAttestState] = useState({
     status: 'idle', // idle | loading | verified | guest | offline
     data: null,
@@ -43,6 +47,23 @@ export default function AntiCheatModal({
     const hash = await computeLocalIntegrityHash();
     setLocalHash(hash);
 
+    let integrityOk = true;
+    let integrityLabel = 'LOCAL BROWSER PREVIEW';
+
+    const electronAPI = getElectronAPI();
+    if (electronAPI?.verifyGameDirectory) {
+      try {
+        const settings = loadSettings();
+        const res = await electronAPI.verifyGameDirectory(settings.gameDir || '');
+        integrityOk = Boolean(res?.valid ?? res?.success ?? false);
+        integrityLabel = integrityOk ? 'DIRECTORY VERIFIED' : 'INTEGRITY FAILED';
+      } catch {
+        integrityOk = false;
+        integrityLabel = 'INTEGRITY FAILED';
+      }
+    }
+    setLocalCheck({ ok: integrityOk, label: integrityLabel });
+
     if (!sessionToken) {
       setAttestState({ status: 'guest', data: null, error: '' });
       return;
@@ -51,7 +72,7 @@ export default function AntiCheatModal({
     try {
       const att = await apiFetch('/api/anticheat/attest', {
         method: 'POST',
-        body: JSON.stringify({ client_hash: hash, integrity_ok: true }),
+        body: JSON.stringify({ client_hash: hash, integrity_ok: integrityOk }),
       });
       setAttestState({ status: 'verified', data: att, error: '' });
     } catch (err) {
@@ -135,9 +156,24 @@ export default function AntiCheatModal({
           <div className="rounded-[2px] bg-white/[0.03] border border-white/10 p-4 space-y-3">
             <div className="flex items-center justify-between gap-3">
               <div className="flex items-center gap-2">
-                <CheckmarkFilled size={16} className="text-emerald-400" aria-hidden="true" />
+                {localCheck.ok ? (
+                  <CheckmarkFilled size={16} className="text-emerald-400" aria-hidden="true" />
+                ) : (
+                  <WarningAlt size={16} className="text-red-400" aria-hidden="true" />
+                )}
                 <span className="text-xs font-bold tracking-wider uppercase text-white">
                   CLIENT BINARY &amp; MEMORY INTEGRITY
+                </span>
+                <span
+                  className={`badge text-[10px] ${
+                    localCheck.label === 'DIRECTORY VERIFIED'
+                      ? 'badge-green'
+                      : localCheck.label === 'INTEGRITY FAILED'
+                        ? 'badge-red'
+                        : 'badge-purple'
+                  }`}
+                >
+                  {localCheck.label}
                 </span>
               </div>
               <button
@@ -150,6 +186,15 @@ export default function AntiCheatModal({
                 <span>RE-RUN ATTESTATION</span>
               </button>
             </div>
+
+            {!localCheck.ok && (
+              <div className="flex items-center gap-2 text-xs text-red-300 bg-red-500/10 border border-red-500/30 px-3 py-2 rounded-[2px]">
+                <WarningAlt size={15} aria-hidden="true" />
+                <span>
+                  Game directory verification failed. Check your game path in Settings before launching.
+                </span>
+              </div>
+            )}
 
             <div className="text-[11px] text-gray-400 font-mono truncate">
               LOCAL SHA-256: <span className="text-gray-200">{localHash}</span>

@@ -155,11 +155,11 @@ export function setCredits(n) {
 export function getOwnedWeapons() {
   try {
     const raw = localStorage.getItem(KEYS.OWNED_WEAPONS);
-    if (!raw) return ['ak74m', 'pm_makarov'];
+    if (!raw) return ['ak74m-frost'];
     const parsed = JSON.parse(raw);
-    return Array.isArray(parsed) ? parsed : ['ak74m', 'pm_makarov'];
+    return Array.isArray(parsed) ? parsed : ['ak74m-frost'];
   } catch {
-    return ['ak74m', 'pm_makarov'];
+    return ['ak74m-frost'];
   }
 }
 
@@ -175,14 +175,14 @@ export function setOwnedWeapons(arr) {
 
 export function getEquippedBlueprint() {
   try {
-    return localStorage.getItem(KEYS.EQUIPPED_BLUEPRINT) || 'ak74m';
+    return localStorage.getItem(KEYS.EQUIPPED_BLUEPRINT) || 'ak74m-frost';
   } catch {
-    return 'ak74m';
+    return 'ak74m-frost';
   }
 }
 
 export function setEquippedBlueprint(id) {
-  const val = id || 'ak74m';
+  const val = id || 'ak74m-frost';
   try {
     localStorage.setItem(KEYS.EQUIPPED_BLUEPRINT, val);
   } catch {
@@ -191,28 +191,48 @@ export function setEquippedBlueprint(id) {
   return val;
 }
 
+function getParentProp(getter) {
+  try {
+    if (window.parent && window.parent !== window) {
+      return getter(window.parent);
+    }
+  } catch {
+    // ignore cross-origin parent access
+  }
+  return undefined;
+}
+
+export function getElectronAPI() {
+  return window.electronAPI || getParentProp((p) => p.electronAPI);
+}
+
 export function sendWinAction(action) {
   if (!['minimize', 'maximize', 'close'].includes(action)) return;
-  if (window.electronAPI?.windowControl) {
-    window.electronAPI.windowControl(action);
+  const electronAPI = getElectronAPI();
+  if (electronAPI?.windowControl) {
+    electronAPI.windowControl(action);
     return;
   }
-  if (window.electronWindow?.control) {
-    window.electronWindow.control(action);
+  const electronWindow = window.electronWindow || getParentProp((p) => p.electronWindow);
+  if (electronWindow?.control) {
+    electronWindow.control(action);
     return;
   }
-  if (window.chrome?.webview?.postMessage) {
-    window.chrome.webview.postMessage(JSON.stringify({ command: `window_${action}` }));
+  const webview = window.chrome?.webview || getParentProp((p) => p.chrome?.webview);
+  if (webview?.postMessage) {
+    webview.postMessage(JSON.stringify({ command: `window_${action}` }));
   }
 }
 
 export function launchGameClient(payload) {
-  if (window.electronAPI?.launchGame) {
-    window.electronAPI.launchGame(payload);
+  const electronAPI = getElectronAPI();
+  if (electronAPI?.launchGame) {
+    electronAPI.launchGame(payload);
     return true;
   }
-  if (window.mockBridge?.send) {
-    window.mockBridge.send({ command: 'launch_game', ...payload });
+  const mockBridge = window.mockBridge || getParentProp((p) => p.mockBridge);
+  if (mockBridge?.send) {
+    mockBridge.send({ command: 'launch_game', ...payload });
     return true;
   }
   return false;

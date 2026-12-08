@@ -52,7 +52,8 @@
         "deb"
       ],
       "icon": "assets/icon.png",
-      "category": "Game"
+      "category": "Game",
+      "maintainer": "Chornobyl: Recall Team <maintainers@chornobyl-recall.local>"
     },
     "mac": {
       "target": "dmg",

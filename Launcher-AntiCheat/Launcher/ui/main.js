@@ -31,8 +31,12 @@ function createWindow() {
     show: false
   });
 
-  // Load the main HTML file
-  mainWindow.loadFile('main.html');
+  // Load Vite dev server in development or the main HTML file in production
+  if (process.env.VITE_DEV_SERVER_URL) {
+    mainWindow.loadURL(process.env.VITE_DEV_SERVER_URL);
+  } else {
+    mainWindow.loadFile('main.html');
+  }
 
   // Show window when ready
   mainWindow.once('ready-to-show', () => {

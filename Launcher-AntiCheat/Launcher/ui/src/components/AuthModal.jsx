@@ -51,8 +51,12 @@ export default function AuthModal({
       setError('Callsign must be 3–24 characters (letters, numbers, _ or -).');
       return;
     }
-    if (password.length < 6) {
+    if (mode === 'register' && password.length < 6) {
       setError('Password must be at least 6 characters.');
+      return;
+    }
+    if (mode === 'login' && password.length === 0) {
+      setError('Please enter your password.');
       return;
     }
 

@@ -10,7 +10,7 @@ import {
   CheckmarkFilled,
   WarningAlt,
 } from '@carbon/icons-react';
-import { getApiBase, setApiBase, loadSettings, saveSettings } from '../api/client';
+import { getApiBase, setApiBase, loadSettings, saveSettings, getElectronAPI } from '../api/client';
 
 const DEFAULT_SETTINGS = {
   lumenStrip: true,
@@ -18,7 +18,7 @@ const DEFAULT_SETTINGS = {
   bandwidth: '1024',
   timeout: 10000,
   udpHolePunching: true,
-  gameDir: 'C:\\Program Files\\S.T.A.L.K.E.R. 2\\',
+  gameDirectory: 'C:\\Program Files\\S.T.A.L.K.E.R. 2\\',
   lumenQuality: 'disabled',
   shadowQuality: 'medium',
   texturePool: 2048,
@@ -28,9 +28,68 @@ const DEFAULT_SETTINGS = {
   behavioralAnalysis: false,
 };
 
+function mapDesktopToFlat(cfg, prev) {
+  if (!cfg || typeof cfg !== 'object') return prev;
+  const net = cfg.network && typeof cfg.network === 'object' ? cfg.network : {};
+  const gfx = cfg.graphics && typeof cfg.graphics === 'object' ? cfg.graphics : {};
+  const ac = cfg.anticheat && typeof cfg.anticheat === 'object' ? cfg.anticheat : {};
+  const lnch = cfg.launcher && typeof cfg.launcher === 'object' ? cfg.launcher : {};
+
+  return {
+    ...prev,
+    bandwidth: String(net.bandwidth ?? cfg.bandwidth ?? prev.bandwidth),
+    timeout: Number(net.timeout ?? cfg.timeout ?? prev.timeout) || 10000,
+    udpHolePunching: Boolean(net.udpHolePunching ?? cfg.udpHolePunching ?? prev.udpHolePunching),
+    gameDirectory: gfx.gameDirectory ?? cfg.gameDirectory ?? cfg.gameDir ?? prev.gameDirectory,
+    lumenQuality: gfx.lumenQuality ?? cfg.lumenQuality ?? prev.lumenQuality,
+    shadowQuality: gfx.shadowQuality ?? cfg.shadowQuality ?? prev.shadowQuality,
+    texturePool: Number(gfx.texturePool ?? cfg.texturePool ?? prev.texturePool) || 2048,
+    acMode: ac.mode ?? cfg.acMode ?? prev.acMode,
+    memoryScan: Boolean(ac.memoryScan ?? cfg.memoryScan ?? prev.memoryScan),
+    packetValidation: Boolean(ac.packetValidation ?? cfg.packetValidation ?? prev.packetValidation),
+    behavioralAnalysis: Boolean(ac.behavioralAnalysis ?? cfg.behavioralAnalysis ?? prev.behavioralAnalysis),
+    lumenStrip: Boolean(lnch.stripLumenGI ?? cfg.lumenStrip ?? prev.lumenStrip),
+    autoVerifySha: Boolean(lnch.autoVerifySHA256 ?? cfg.autoVerifySha ?? prev.autoVerifySha),
+  };
+}
+
+function mapFlatToDesktop(flat, masterServerUrl) {
+  return {
+    network: {
+      masterServer: masterServerUrl,
+      bandwidth: Number(flat.bandwidth) || 1024,
+      timeout: Number(flat.timeout) || 10000,
+      udpHolePunching: Boolean(flat.udpHolePunching),
+    },
+    graphics: {
+      gameDirectory: flat.gameDirectory || '',
+      lumenQuality: flat.lumenQuality || 'disabled',
+      shadowQuality: flat.shadowQuality || 'medium',
+      texturePool: Number(flat.texturePool) || 2048,
+    },
+    anticheat: {
+      mode: flat.acMode || 'active',
+      memoryScan: Boolean(flat.memoryScan),
+      packetValidation: Boolean(flat.packetValidation),
+      behavioralAnalysis: Boolean(flat.behavioralAnalysis),
+    },
+    launcher: {
+      stripLumenGI: Boolean(flat.lumenStrip),
+      autoVerifySHA256: Boolean(flat.autoVerifySha),
+    },
+  };
+}
+
 export default function SettingsPage({ showToast }) {
-  const [masterServer, setMasterServer] = useState(() => getApiBase() || 'http://127.0.0.1:8080');
-  const [settings, setSettings] = useState(() => ({ ...DEFAULT_SETTINGS, ...loadSettings() }));
+  const [masterServer, setMasterServer] = useState(() => getApiBase() || 'http://127.0.0.1:8088');
+  const [settings, setSettings] = useState(() => {
+    const stored = loadSettings();
+    return {
+      ...DEFAULT_SETTINGS,
+      ...stored,
+      gameDirectory: stored.gameDirectory || stored.gameDir || DEFAULT_SETTINGS.gameDirectory,
+    };
+  });
   const [pingStatus, setPingStatus] = useState(null); // { ok, text }
   const [pinging, setPinging] = useState(false);
   const [verifyStatus, setVerifyStatus] = useState(null); // { ok, text }
@@ -38,13 +97,19 @@ export default function SettingsPage({ showToast }) {
 
   useEffect(() => {
     let mounted = true;
-    if (window.electronAPI?.loadSettings) {
-      window.electronAPI
+    const electronAPI = getElectronAPI?.();
+    if (electronAPI?.loadSettings) {
+      electronAPI
         .loadSettings()
         .then((electronCfg) => {
-          if (mounted && electronCfg && typeof electronCfg === 'object') {
-            setSettings((prev) => ({ ...prev, ...electronCfg }));
+          if (!mounted || !electronCfg || typeof electronCfg !== 'object') return;
+          if (electronCfg.network?.masterServer) {
+            const ms = String(electronCfg.network.masterServer).trim();
+            if (ms) {
+              setMasterServer(ms.startsWith('http') ? ms : `http://${ms}`);
+            }
           }
+          setSettings((prev) => mapDesktopToFlat(electronCfg, prev));
         })
         .catch(() => {});
     }
@@ -83,8 +148,9 @@ export default function SettingsPage({ showToast }) {
     setVerifying(true);
     setVerifyStatus(null);
     try {
-      if (window.electronAPI?.verifyGameDirectory) {
-        const res = await window.electronAPI.verifyGameDirectory(settings.gameDir);
+      const electronAPI = getElectronAPI?.();
+      if (electronAPI?.verifyGameDirectory) {
+        const res = await electronAPI.verifyGameDirectory(settings.gameDirectory);
         const ok = Boolean(res?.valid ?? res?.found ?? res === true);
         setVerifyStatus({
           ok,
@@ -105,38 +171,60 @@ export default function SettingsPage({ showToast }) {
 
   const handleSave = async () => {
     const raw = masterServer.trim();
-    if (raw) {
-      const normalized = raw.startsWith('http') ? raw : `http://${raw}`;
-      setApiBase(normalized);
-      setMasterServer(normalized);
-    }
-    saveSettings(settings);
-    if (window.electronAPI?.saveSettings) {
+    const normalizedMaster = raw
+      ? raw.startsWith('http')
+        ? raw
+        : `http://${raw}`
+      : getApiBase();
+
+    const electronAPI = getElectronAPI?.();
+    if (electronAPI?.saveSettings) {
       try {
-        await window.electronAPI.saveSettings(settings);
-      } catch {
-        // ignore Electron IPC error if running standalone
+        const desktopPayload = mapFlatToDesktop(settings, normalizedMaster);
+        const res = await electronAPI.saveSettings(desktopPayload);
+        if (res?.success === false) {
+          showToast?.(res?.error || 'FAILED TO SAVE CONFIGURATION', 'error');
+          return;
+        }
+      } catch (err) {
+        showToast?.(err?.message || 'FAILED TO SAVE CONFIGURATION', 'error');
+        return;
       }
     }
+
+    if (raw) {
+      setApiBase(normalizedMaster);
+      setMasterServer(normalizedMaster);
+    }
+    saveSettings({ ...settings, gameDir: settings.gameDirectory });
     showToast?.('CONFIGURATION SAVED', 'success');
   };
 
   const handleReset = async () => {
+    const fresh = { ...DEFAULT_SETTINGS };
+    const defaultMaster = 'http://127.0.0.1:8088';
+
+    const electronAPI = getElectronAPI?.();
+    if (electronAPI?.saveSettings) {
+      try {
+        const res = await electronAPI.saveSettings(mapFlatToDesktop(fresh, defaultMaster));
+        if (res?.success === false) {
+          showToast?.(res?.error || 'FAILED TO RESET CONFIGURATION', 'error');
+          return;
+        }
+      } catch (err) {
+        showToast?.(err?.message || 'FAILED TO RESET CONFIGURATION', 'error');
+        return;
+      }
+    }
+
     try {
       localStorage.removeItem('cr_settings');
     } catch {
       // ignore storage errors
     }
-    const fresh = { ...DEFAULT_SETTINGS };
     setSettings(fresh);
-    saveSettings(fresh);
-    if (window.electronAPI?.saveSettings) {
-      try {
-        await window.electronAPI.saveSettings(fresh);
-      } catch {
-        // ignore
-      }
-    }
+    saveSettings({ ...fresh, gameDir: fresh.gameDirectory });
     setPingStatus(null);
     setVerifyStatus(null);
     showToast?.('SETTINGS RESET TO DEFAULTS', 'info');
@@ -313,8 +401,8 @@ export default function SettingsPage({ showToast }) {
                     <input
                       id="game-dir"
                       type="text"
-                      value={settings.gameDir}
-                      onChange={(e) => updateField('gameDir', e.target.value)}
+                      value={settings.gameDirectory}
+                      onChange={(e) => updateField('gameDirectory', e.target.value)}
                       placeholder="C:\Program Files\S.T.A.L.K.E.R. 2\"
                       className="form-input text-xs w-full pr-8"
                     />

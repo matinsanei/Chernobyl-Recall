@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   CheckmarkFilled,
   Layers,
@@ -123,9 +123,21 @@ export default function LoadoutPage({ account, sessionToken, showToast }) {
 
   const [saving, setSaving] = useState(false);
   const [statusNote, setStatusNote] = useState('');
+  const dirtyRef = useRef(false);
 
   useEffect(() => {
     let active = true;
+    dirtyRef.current = false;
+    setLoadout({
+      primary_weapon: PRESETS.assault.primary_weapon,
+      secondary_weapon: PRESETS.assault.secondary_weapon,
+      armor_suit: PRESETS.assault.armor_suit,
+      anomaly_detector: PRESETS.assault.anomaly_detector,
+      optic: PRESETS.assault.optic,
+      muzzle: PRESETS.assault.muzzle,
+      magazine: PRESETS.assault.magazine,
+    });
+    setStatusNote('');
 
     async function loadInitial() {
       if (isAuthed) {
@@ -133,7 +145,7 @@ export default function LoadoutPage({ account, sessionToken, showToast }) {
           const data = await apiFetch(
             `/api/loadout/get?account_id=${encodeURIComponent(accountId)}`
           );
-          if (active && data && data.primary_weapon) {
+          if (active && !dirtyRef.current && data && data.primary_weapon) {
             const att = parseAttachments(data.attachments_json);
             setLoadout({
               primary_weapon: data.primary_weapon,
@@ -145,14 +157,14 @@ export default function LoadoutPage({ account, sessionToken, showToast }) {
             setStatusNote('Synced with Control-Plane Armory.');
           }
         } catch {
-          if (active) {
+          if (active && !dirtyRef.current) {
             setStatusNote('Using default armory preset.');
           }
         }
       } else {
         try {
           const savedGuest = localStorage.getItem('cr_guest_loadout');
-          if (savedGuest && active) {
+          if (savedGuest && active && !dirtyRef.current) {
             const parsed = JSON.parse(savedGuest);
             const att = parseAttachments(parsed.attachments_json);
             setLoadout((prev) => ({
@@ -167,7 +179,7 @@ export default function LoadoutPage({ account, sessionToken, showToast }) {
         } catch {
           // Ignore malformed localStorage
         }
-        if (active) {
+        if (active && !dirtyRef.current) {
           setStatusNote('');
         }
       }
@@ -213,6 +225,7 @@ export default function LoadoutPage({ account, sessionToken, showToast }) {
   const applyPreset = (presetKey) => {
     const p = PRESETS[presetKey];
     if (!p) return;
+    dirtyRef.current = true;
     setLoadout({
       primary_weapon: p.primary_weapon,
       secondary_weapon: p.secondary_weapon,
@@ -226,6 +239,7 @@ export default function LoadoutPage({ account, sessionToken, showToast }) {
   };
 
   const updateField = (field, value) => {
+    dirtyRef.current = true;
     setLoadout((prev) => ({ ...prev, [field]: value }));
   };
 
@@ -245,6 +259,7 @@ export default function LoadoutPage({ account, sessionToken, showToast }) {
 
     if (!isAuthed) {
       localStorage.setItem('cr_guest_loadout', JSON.stringify(payload));
+      dirtyRef.current = false;
       setStatusNote('Loadout saved locally (Guest Mode).');
       showToast?.('GUEST LOADOUT SAVED LOCALLY', 'success');
       return;
@@ -256,6 +271,7 @@ export default function LoadoutPage({ account, sessionToken, showToast }) {
         method: 'POST',
         body: JSON.stringify(payload),
       });
+      dirtyRef.current = false;
       setStatusNote('Loadout saved to Control-Plane.');
       showToast?.('LOADOUT SAVED TO CONTROL-PLANE', 'success');
     } catch (err) {

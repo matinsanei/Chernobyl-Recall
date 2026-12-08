@@ -36,7 +36,9 @@ const DAILY_CONTRACTS = [
 
 function formatMsgTime(ts) {
   try {
-    const d = ts ? new Date(ts) : new Date();
+    if (!ts) return '--:--:--';
+    const d = typeof ts === 'number' ? new Date(ts) : new Date(ts);
+    if (Number.isNaN(d.getTime())) return String(ts);
     return d.toLocaleTimeString([], { hour12: false, hour: '2-digit', minute: '2-digit', second: '2-digit' });
   } catch {
     return '--:--:--';
@@ -53,7 +55,7 @@ export default function CommsPage({
 }) {
   const hasClan = Boolean(account?.clan_id);
   const [channelType, setChannelType] = useState('GLOBAL');
-  const [channelId, setChannelId] = useState('zone');
+  const [channelId, setChannelId] = useState('zone-global');
 
   const [messages, setMessages] = useState([]);
   const [loadingMsgs, setLoadingMsgs] = useState(true);
@@ -103,21 +105,13 @@ export default function CommsPage({
 
   useEffect(() => {
     loadMessages(channelType, channelId);
-    if (wsRef.current && wsRef.current.readyState === WebSocket.OPEN) {
-      wsRef.current.send(
-        JSON.stringify({
-          type: 'subscribe',
-          channel_type: channelType,
-          channel_id: channelId,
-        })
-      );
-    }
   }, [channelType, channelId, loadMessages]);
 
   useEffect(() => {
     let ws;
     try {
-      ws = new WebSocket(getWsUrl('/ws/chat'));
+      const wsPath = `/ws/chat?channel_type=${encodeURIComponent(channelType)}&channel_id=${encodeURIComponent(channelId)}`;
+      ws = new WebSocket(getWsUrl(wsPath));
       wsRef.current = ws;
 
       ws.onopen = () => {
@@ -125,8 +119,8 @@ export default function CommsPage({
         ws.send(
           JSON.stringify({
             type: 'subscribe',
-            channel_type: channelRef.current.type,
-            channel_id: channelRef.current.id,
+            channel_type: channelType,
+            channel_id: channelId,
           })
         );
       };
@@ -157,7 +151,7 @@ export default function CommsPage({
       }
       wsRef.current = null;
     };
-  }, []);
+  }, [channelType, channelId]);
 
   const loadServers = useCallback(async () => {
     setLoadingServers(true);
@@ -177,7 +171,7 @@ export default function CommsPage({
 
   const switchToGlobal = () => {
     setChannelType('GLOBAL');
-    setChannelId('zone');
+    setChannelId('zone-global');
   };
 
   const switchToClan = () => {
@@ -200,9 +194,10 @@ export default function CommsPage({
         body: JSON.stringify({
           channel_type: channelType,
           channel_id: channelId,
-          account_id: account?.id || null,
-          sender_callsign: account?.callsign || 'GUEST_STALKER',
-          message: text,
+          sender_id: account?.id,
+          callsign: account?.callsign,
+          faction: account?.faction || 'Loners',
+          content: text,
         }),
       });
       setDraft('');
@@ -211,8 +206,9 @@ export default function CommsPage({
           ...prev,
           {
             sender_callsign: account?.callsign || 'GUEST_STALKER',
-            message: text,
-            created_at: Date.now(),
+            sender_faction: account?.faction || 'Loners',
+            content: text,
+            timestamp: Date.now(),
           },
         ]);
       }
@@ -327,20 +323,31 @@ export default function CommsPage({
                     : 'No recent transmissions on this frequency.'}
                 </div>
               ) : (
-                messages.map((m, i) => (
-                  <div
-                    key={m.id || `${m.created_at}-${i}`}
-                    className="border-b border-white/[0.04] pb-2 leading-relaxed"
-                  >
-                    <span className="tabular-nums text-zinc-500 mr-2">
-                      {formatMsgTime(m.created_at)}
-                    </span>
-                    <span className="font-bold text-[#C084FC] mr-2">
-                      [{m.sender_callsign || m.callsign || 'STALKER'}]
-                    </span>
-                    <span className="text-zinc-200 break-words">{m.message || m.text || ''}</span>
-                  </div>
-                ))
+                messages.map((m, i) => {
+                  const msgTime = m.timestamp || m.created_at;
+                  const msgCallsign = m.sender_callsign || m.callsign || 'STALKER';
+                  const msgFaction = m.sender_faction || m.faction;
+                  const msgContent = m.content ?? m.message ?? m.text ?? '';
+                  return (
+                    <div
+                      key={m.id || `${msgTime}-${i}`}
+                      className="border-b border-white/[0.04] pb-2 leading-relaxed"
+                    >
+                      <span className="tabular-nums text-zinc-500 mr-2">
+                        {formatMsgTime(msgTime)}
+                      </span>
+                      <span className="font-bold text-[#C084FC] mr-1.5">
+                        [{msgCallsign}]
+                      </span>
+                      {msgFaction && (
+                        <span className="text-[10px] font-space-grotesk text-zinc-400 mr-2">
+                          ({msgFaction})
+                        </span>
+                      )}
+                      <span className="text-zinc-200 break-words">{msgContent}</span>
+                    </div>
+                  );
+                })
               )}
             </div>
 
