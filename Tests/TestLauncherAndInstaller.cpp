@@ -9,7 +9,7 @@
 #include <fstream>
 #include <string>
 
-using namespace chornobyl::launcher;
+using namespace chernobyl::launcher;
 
 int main() {
     namespace fs = std::filesystem;
@@ -28,7 +28,7 @@ int main() {
     }
 
     // 2. Temporary mock S.T.A.L.K.E.R. 2 directory tree
-    const fs::path mockRoot = fs::temp_directory_path() / "chornobyl_mock_stalker2";
+    const fs::path mockRoot = fs::temp_directory_path() / "chernobyl_mock_stalker2";
     const fs::path mockExe  = mockRoot / "Stalker2" / "Binaries" / "Win64" / "Stalker2-Win64-Shipping.exe";
     std::error_code ec;
     fs::remove_all(mockRoot, ec);
@@ -56,7 +56,7 @@ int main() {
     CH_EXPECT_EQ(cleanCheck.filesRepaired, 0U);
 
     // Tamper Pripyat.chcol -> verify auto-repair
-    const fs::path pripyatMap = mockRoot / "Stalker2" / "Content" / "ChornobylRecall" / "Maps" / "Pripyat.chcol";
+    const fs::path pripyatMap = mockRoot / "Stalker2" / "Content" / "ChernobylRecall" / "Maps" / "Pripyat.chcol";
     {
         std::ofstream tamper(pripyatMap, std::ios::binary | std::ios::app);
         tamper << "TAMPERED";
@@ -66,7 +66,7 @@ int main() {
     CH_EXPECT_EQ(repairReport.filesVerified, 5U);
     CH_EXPECT_EQ(repairReport.filesRepaired, 1U);
 
-    // 4. HeadlessMockUIHost JSON IPC & -chornobyl_token launch arguments
+    // 4. HeadlessMockUIHost JSON IPC & -chernobyl_token launch arguments
     LauncherHostConfig hostCfg{};
     hostCfg.mockGameDir = mockRoot;
     hostCfg.dryRun      = true;
@@ -92,8 +92,8 @@ int main() {
 
     const std::string launchJson = uiHost.handleJsonCommand("{\"command\":\"launch_game\",\"ip\":\"127.0.0.1\"}");
     CH_EXPECT_TRUE(launchJson.find("\"success\":true") != std::string::npos);
-    CH_EXPECT_TRUE(launchJson.find("-chornobyl_token=") != std::string::npos);
-    CH_EXPECT_TRUE(launchJson.find("-chornobyl_server=127.0.0.1:7777") != std::string::npos);
+    CH_EXPECT_TRUE(launchJson.find("-chernobyl_token=") != std::string::npos);
+    CH_EXPECT_TRUE(launchJson.find("-chernobyl_server=127.0.0.1:7777") != std::string::npos);
 
     fs::remove_all(mockRoot, ec);
     CH_TEST_SUMMARY("TestLauncherAndInstaller");

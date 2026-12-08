@@ -7,9 +7,9 @@
 #include <array>
 #include <cstring>
 
-using namespace chornobyl::master;
-using namespace chornobyl::net;
-using namespace chornobyl::security;
+using namespace chernobyl::master;
+using namespace chernobyl::net;
+using namespace chernobyl::security;
 
 int main() {
     // -----------------------------------------------------------------------
@@ -60,19 +60,19 @@ int main() {
 
         const auto sig1 = computeAuthChallengeResponse(nonce, ts, digest, key);
         const auto sig2 = computeAuthChallengeResponse(nonce, ts, digest, key);
-        CH_EXPECT_TRUE(chornobyl::crypto::constantTimeEqual(sig1, sig2));
+        CH_EXPECT_TRUE(chernobyl::crypto::constantTimeEqual(sig1, sig2));
 
         // 1-bit flip in nonce -> completely different signature
         auto badNonce = nonce;
         badNonce[0] ^= 0x01;
         const auto sigBadNonce = computeAuthChallengeResponse(badNonce, ts, digest, key);
-        CH_EXPECT_FALSE(chornobyl::crypto::constantTimeEqual(sig1, sigBadNonce));
+        CH_EXPECT_FALSE(chernobyl::crypto::constantTimeEqual(sig1, sigBadNonce));
 
         // 1-bit flip in key -> completely different signature
         auto badKey = key;
         badKey[31] ^= 0x01;
         const auto sigBadKey = computeAuthChallengeResponse(nonce, ts, digest, badKey);
-        CH_EXPECT_FALSE(chornobyl::crypto::constantTimeEqual(sig1, sigBadKey));
+        CH_EXPECT_FALSE(chernobyl::crypto::constantTimeEqual(sig1, sigBadKey));
 
         // Expired timestamp (> 3000ms RTT window) rejection check
         const uint64_t nowMs = ts + 3500ULL;

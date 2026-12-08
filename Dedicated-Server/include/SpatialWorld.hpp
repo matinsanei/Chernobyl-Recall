@@ -12,7 +12,7 @@
 #include <optional>
 #include <span>
 
-namespace chornobyl::server {
+namespace chernobyl::server {
 
 /// Maximum triangles and BVH nodes held in the fixed-size server-side spatial world.
 /// Sized for a single cropped sector (Pripyat or Duga); no heap allocations.
@@ -122,4 +122,4 @@ private:
     collision::MapCropBounds cropBounds_{};
 };
 
-} // namespace chornobyl::server
+} // namespace chernobyl::server

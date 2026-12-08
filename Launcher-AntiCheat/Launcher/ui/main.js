@@ -106,11 +106,11 @@ function createApplicationMenu() {
       submenu: [
         {
           label: 'Documentation',
-          click: () => shell.openExternal('https://github.com/Chornobyl-Recall/docs')
+          click: () => shell.openExternal('https://github.com/Chernobyl-Recall/docs')
         },
         { type: 'separator' },
         {
-          label: 'About Chornobyl: Recall',
+          label: 'About Chernobyl: Recall',
           click: () => {
             const aboutWindow = new BrowserWindow({
               width: 400,

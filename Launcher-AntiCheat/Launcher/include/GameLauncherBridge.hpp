@@ -2,7 +2,7 @@
 
 // /Launcher-AntiCheat/Launcher/include/GameLauncherBridge.hpp
 // Generates signed SessionIpcToken, queries kernel anti-cheat driver (with dev fallback),
-// and spawns Stalker2-Win64-Shipping.exe with -chornobyl_token=... -chornobyl_server=...
+// and spawns Stalker2-Win64-Shipping.exe with -chernobyl_token=... -chernobyl_server=...
 
 #include "SessionProtocol.hpp"
 
@@ -10,7 +10,7 @@
 #include <filesystem>
 #include <string>
 
-namespace chornobyl::launcher {
+namespace chernobyl::launcher {
 
 struct LaunchRequest {
     std::filesystem::path gameExePath{};
@@ -37,11 +37,11 @@ public:
         uint16_t serverPort,
         bool& outKernelAcActive) noexcept;
 
-    /// Serializes SessionIpcToken to uppercase hex string for `-chornobyl_token=...`.
+    /// Serializes SessionIpcToken to uppercase hex string for `-chernobyl_token=...`.
     [[nodiscard]] static std::string encodeTokenHex(const security::SessionIpcToken& token);
 
     /// Builds launch CLI arguments and optionally writes shared-memory IPC + spawns process.
     [[nodiscard]] static LaunchResult launchGame(const LaunchRequest& req) noexcept;
 };
 
-} // namespace chornobyl::launcher
+} // namespace chernobyl::launcher

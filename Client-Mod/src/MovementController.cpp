@@ -11,7 +11,7 @@
 #include <algorithm>
 #include <cmath>
 
-namespace chornobyl::client {
+namespace chernobyl::client {
 
 namespace {
 
@@ -191,4 +191,4 @@ void MovementController::applyCameraRollTilt(RC::Unreal::UObject* character, flo
     }
 }
 
-} // namespace chornobyl::client
+} // namespace chernobyl::client

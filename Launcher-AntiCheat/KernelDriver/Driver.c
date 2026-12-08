@@ -39,9 +39,9 @@ static VOID ComputeKernelChallengeDigest(
     UCHAR OutDigest[32]
 ) {
     ULONGLONG lanes[4];
-    lanes[0] = TimestampMs ^ CHORNOBYL_BUILD_SALT;
+    lanes[0] = TimestampMs ^ CHERNOBYL_BUILD_SALT;
     lanes[1] = ChallengeNonce ^ 0x9E3779B97F4A7C15ULL;
-    lanes[2] = (ULONGLONG)(ULONG_PTR)g_State.DeviceObject ^ CHORNOBYL_BUILD_SALT;
+    lanes[2] = (ULONGLONG)(ULONG_PTR)g_State.DeviceObject ^ CHERNOBYL_BUILD_SALT;
     lanes[3] = (ULONGLONG)InterlockedCompareExchange(&g_State.ProtectedPid, 0, 0);
 
     for (ULONG r = 0; r < 4; ++r) {
@@ -146,18 +146,18 @@ static NTSTATUS DispatchDeviceControl(PDEVICE_OBJECT DeviceObject, PIRP Irp) {
             PAC_CHALLENGE_RESPONSE resp = (PAC_CHALLENGE_RESPONSE)ExAllocatePool2(
                 POOL_FLAG_NON_PAGED,
                 sizeof(AC_CHALLENGE_RESPONSE),
-                CHORNOBYL_POOL_TAG
+                CHERNOBYL_POOL_TAG
             );
             if (resp == NULL) {
                 status = STATUS_INSUFFICIENT_RESOURCES;
             } else {
                 ComputeKernelChallengeDigest(reqCopy.TimestampMs, reqCopy.ChallengeNonce, resp->ModuleDigest);
                 resp->ProtectedPid   = (ULONG)InterlockedCompareExchange(&g_State.ProtectedPid, 0, 0);
-                resp->BuildSalt      = CHORNOBYL_BUILD_SALT;
+                resp->BuildSalt      = CHERNOBYL_BUILD_SALT;
                 resp->CallbackActive = g_State.CallbackRegistered;
 
                 RtlCopyMemory(buffer, resp, sizeof(AC_CHALLENGE_RESPONSE));
-                ExFreePoolWithTag(resp, CHORNOBYL_POOL_TAG);
+                ExFreePoolWithTag(resp, CHERNOBYL_POOL_TAG);
                 status = STATUS_SUCCESS;
                 info = sizeof(AC_CHALLENGE_RESPONSE);
             }
@@ -183,7 +183,7 @@ VOID DriverUnload(PDRIVER_OBJECT DriverObject) {
     }
 
     UNICODE_STRING symLink;
-    RtlInitUnicodeString(&symLink, CHORNOBYL_AC_SYMLINK_NAME);
+    RtlInitUnicodeString(&symLink, CHERNOBYL_AC_SYMLINK_NAME);
     IoDeleteSymbolicLink(&symLink);
 
     if (g_State.DeviceObject != NULL) {
@@ -197,8 +197,8 @@ NTSTATUS DriverEntry(PDRIVER_OBJECT DriverObject, PUNICODE_STRING RegistryPath) 
 
     UNICODE_STRING devName;
     UNICODE_STRING symLink;
-    RtlInitUnicodeString(&devName, CHORNOBYL_AC_DEVICE_NAME);
-    RtlInitUnicodeString(&symLink, CHORNOBYL_AC_SYMLINK_NAME);
+    RtlInitUnicodeString(&devName, CHERNOBYL_AC_DEVICE_NAME);
+    RtlInitUnicodeString(&symLink, CHERNOBYL_AC_SYMLINK_NAME);
 
     NTSTATUS status = IoCreateDevice(
         DriverObject,
@@ -241,7 +241,7 @@ NTSTATUS DriverEntry(PDRIVER_OBJECT DriverObject, PUNICODE_STRING RegistryPath) 
     cbReg.Version                    = OB_FLT_REGISTRATION_VERSION;
     cbReg.OperationRegistrationCount = 2;
     cbReg.OperationRegistration      = opRegs;
-    RtlInitUnicodeString(&cbReg.Altitude, CHORNOBYL_AC_ALTITUDE);
+    RtlInitUnicodeString(&cbReg.Altitude, CHERNOBYL_AC_ALTITUDE);
 
     status = ObRegisterCallbacks(&cbReg, &g_State.ObCallbackHandle);
     if (!NT_SUCCESS(status)) {

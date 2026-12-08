@@ -10,7 +10,7 @@ namespace RC::Unreal {
 class UObject;
 }
 
-namespace chornobyl::client {
+namespace chernobyl::client {
 
 struct RemotePlayerProxy {
     bool                  active           = false;
@@ -63,4 +63,4 @@ private:
     uint32_t baseInterpolationDelayMs_ = 50;
 };
 
-} // namespace chornobyl::client
+} // namespace chernobyl::client

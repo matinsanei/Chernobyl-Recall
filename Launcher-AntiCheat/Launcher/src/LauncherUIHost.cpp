@@ -7,7 +7,7 @@
 #include <Windows.h>
 #endif
 
-namespace chornobyl::launcher {
+namespace chernobyl::launcher {
 
 namespace {
 
@@ -162,4 +162,4 @@ int WebView2LauncherHost::runMessageLoop() {
 }
 #endif
 
-} // namespace chornobyl::launcher
+} // namespace chernobyl::launcher

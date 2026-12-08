@@ -3,9 +3,9 @@
 
 #include <cstddef>
 
-namespace chornobyl::server {
+namespace chernobyl::server {
 
-void LootManager::snapLootToSurfaces(std::function<float(chornobyl::collision::Vec3f)> snapFn) noexcept {
+void LootManager::snapLootToSurfaces(std::function<float(chernobyl::collision::Vec3f)> snapFn) noexcept {
     for (std::size_t i = 0; i < activeCount_; ++i) {
         net::WorldLootItem& item = items_[i];
         const float snapped = snapFn({item.x, item.y, item.z + 50.0f}); // Offset up 50cm before snap
@@ -13,4 +13,4 @@ void LootManager::snapLootToSurfaces(std::function<float(chornobyl::collision::V
     }
 }
 
-} // namespace chornobyl::server
+} // namespace chernobyl::server

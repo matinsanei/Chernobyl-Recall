@@ -9,7 +9,7 @@
 #include <cstdint>
 #include <functional>
 
-namespace chornobyl::server {
+namespace chernobyl::server {
 
 /// Pre-allocated authoritative world loot pool (zero heap allocations).
 class LootManager {
@@ -20,7 +20,7 @@ public:
 
     /// Snaps all loot Z-coordinates to actual floor/terrain using the spatial world.
     /// Call once after generateTestArena() / loadFromMemory() on startup.
-    void snapLootToSurfaces(std::function<float(chornobyl::collision::Vec3f)> snapFn) noexcept;
+    void snapLootToSurfaces(std::function<float(chernobyl::collision::Vec3f)> snapFn) noexcept;
 
     [[nodiscard]] bool validateAndPickup(
         uint32_t lootInstanceId,
@@ -42,4 +42,4 @@ private:
     std::size_t activeCount_ = 0;
 };
 
-} // namespace chornobyl::server
+} // namespace chernobyl::server

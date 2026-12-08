@@ -9,7 +9,7 @@
 #include <string_view>
 #include <vector>
 
-namespace chornobyl::launcher {
+namespace chernobyl::launcher {
 
 enum class GameStore {
     Unknown      = 0,
@@ -39,4 +39,4 @@ public:
     [[nodiscard]] static std::filesystem::path findExecutableInRoot(const std::filesystem::path& rootDir) noexcept;
 };
 
-} // namespace chornobyl::launcher
+} // namespace chernobyl::launcher

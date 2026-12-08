@@ -5,7 +5,7 @@
 #include <cstdint>
 #include <type_traits>
 
-namespace chornobyl::net {
+namespace chernobyl::net {
 
 inline constexpr std::size_t kMaxWorldLootItems      = 2048;
 inline constexpr float       kLootInteractMaxDistCm  = 350.0f; // 3.5 meters in UE cm
@@ -111,4 +111,4 @@ enum class ItemCategory : uint8_t {
     return ItemCategory::Unknown;
 }
 
-} // namespace chornobyl::net
+} // namespace chernobyl::net

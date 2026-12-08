@@ -1,8 +1,8 @@
 #include "TestHarness.hpp"
 #include "LobbyLoadoutManager.hpp"
 
-using namespace chornobyl::client;
-using namespace chornobyl::net;
+using namespace chernobyl::client;
+using namespace chernobyl::net;
 
 int main() {
     LobbyLoadoutManager lobby;

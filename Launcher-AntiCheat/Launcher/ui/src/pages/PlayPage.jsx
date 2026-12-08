@@ -311,7 +311,7 @@ export default function PlayPage({
               SEASON 01 // PRIPYAT EXTRACTION
             </div>
             <h1 className="text-4xl sm:text-5xl font-extrabold tracking-wide text-white uppercase drop-shadow-[0_4px_24px_rgba(0,0,0,0.85)] leading-none">
-              CHORNOBYL:{' '}
+              CHERNOBYL:{' '}
               <span className="font-rogenz font-normal text-5xl sm:text-6xl text-[#C084FC] tracking-wider">
                 RECALL
               </span>

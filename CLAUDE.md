@@ -1,4 +1,4 @@
-# CLAUDE.md — Project Instructions for Chornobyl: Recall
+# CLAUDE.md — Project Instructions for Chernobyl: Recall
 
 > Read and strictly follow [`AGENTS.md`](AGENTS.md) in full before writing code or opening PRs.
 

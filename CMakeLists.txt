@@ -1,8 +1,8 @@
 cmake_minimum_required(VERSION 3.24)
 
-project(ChornobylRecall
+project(ChernobylRecall
     VERSION 0.1.0
-    DESCRIPTION "Chornobyl: Recall - Open-Source Hardcore Snowy Battle Royale Mod for S.T.A.L.K.E.R. 2 (UE 5.5.4)"
+    DESCRIPTION "Chernobyl: Recall - Open-Source Hardcore Snowy Battle Royale Mod for S.T.A.L.K.E.R. 2 (UE 5.5.4)"
     LANGUAGES CXX
 )
 
@@ -28,22 +28,22 @@ if(MSVC)
 endif()
 
 # Build options
-option(CHORNOBYL_BUILD_SERVER "Build the headless Dedicated Server" ON)
-option(CHORNOBYL_BUILD_MASTER_SERVER "Build the Multi-Lobby Master Server & Matchmaker" ON)
-option(CHORNOBYL_BUILD_TESTS "Build automated CTest QA suite" ON)
+option(CHERNOBYL_BUILD_SERVER "Build the headless Dedicated Server" ON)
+option(CHERNOBYL_BUILD_MASTER_SERVER "Build the Multi-Lobby Master Server & Matchmaker" ON)
+option(CHERNOBYL_BUILD_TESTS "Build automated CTest QA suite" ON)
 option(ENABLE_ASAN_UBSAN "Enable AddressSanitizer and UndefinedBehaviorSanitizer" OFF)
 option(ENABLE_TSAN "Enable ThreadSanitizer for lock-free concurrency tests" OFF)
 if(WIN32)
-    option(CHORNOBYL_BUILD_CLIENT_MOD "Build the UE4SS Client-Mod DLL (Windows x64)" ON)
-    option(CHORNOBYL_BUILD_LAUNCHER "Build the Launcher & Anti-Cheat" ON)
+    option(CHERNOBYL_BUILD_CLIENT_MOD "Build the UE4SS Client-Mod DLL (Windows x64)" ON)
+    option(CHERNOBYL_BUILD_LAUNCHER "Build the Launcher & Anti-Cheat" ON)
 else()
-    option(CHORNOBYL_BUILD_CLIENT_MOD "Build the UE4SS Client-Mod DLL (Windows x64)" OFF)
-    option(CHORNOBYL_BUILD_LAUNCHER "Build the Launcher & Anti-Cheat" OFF)
+    option(CHERNOBYL_BUILD_CLIENT_MOD "Build the UE4SS Client-Mod DLL (Windows x64)" OFF)
+    option(CHERNOBYL_BUILD_LAUNCHER "Build the Launcher & Anti-Cheat" OFF)
 endif()
-option(CHORNOBYL_FETCH_ENET "Automatically fetch ENet via FetchContent if not found" OFF)
+option(CHERNOBYL_FETCH_ENET "Automatically fetch ENet via FetchContent if not found" OFF)
 
 # Strict compiler warnings
-function(chornobyl_apply_warnings target_name)
+function(chernobyl_apply_warnings target_name)
     if(MSVC)
         target_compile_options(${target_name} PRIVATE /W4 /WX /permissive- /Zc:__cplusplus)
     else()
@@ -68,19 +68,19 @@ endif()
 # ------------------------------------------------------------------------------
 # /Shared — Zero-overhead common networking packets, opcodes, and math
 # ------------------------------------------------------------------------------
-add_library(ChornobylShared INTERFACE)
-add_library(Chornobyl::Shared ALIAS ChornobylShared)
+add_library(ChernobylShared INTERFACE)
+add_library(Chernobyl::Shared ALIAS ChernobylShared)
 
-target_include_directories(ChornobylShared INTERFACE
+target_include_directories(ChernobylShared INTERFACE
     $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/Shared>
     $<INSTALL_INTERFACE:include>
 )
-target_compile_features(ChornobylShared INTERFACE cxx_std_20)
+target_compile_features(ChernobylShared INTERFACE cxx_std_20)
 
 # ------------------------------------------------------------------------------
 # Optional Networking Dependency (ENet)
 # ------------------------------------------------------------------------------
-if(CHORNOBYL_FETCH_ENET)
+if(CHERNOBYL_FETCH_ENET)
     include(FetchContent)
     FetchContent_Declare(
         enet
@@ -94,35 +94,35 @@ endif()
 # ------------------------------------------------------------------------------
 # /Dedicated-Server — Headless C++20 Authoritative Game Server (30-60Hz)
 # ------------------------------------------------------------------------------
-if(CHORNOBYL_BUILD_SERVER)
+if(CHERNOBYL_BUILD_SERVER)
     add_subdirectory(Dedicated-Server)
 endif()
 
 # ------------------------------------------------------------------------------
 # /Master-Server — Multi-Lobby Master Server & Matchmaker
 # ------------------------------------------------------------------------------
-if(CHORNOBYL_BUILD_MASTER_SERVER)
+if(CHERNOBYL_BUILD_MASTER_SERVER)
     add_subdirectory(Master-Server)
 endif()
 
 # ------------------------------------------------------------------------------
 # /Launcher-AntiCheat — User-Mode Launcher & WDK Kernel Driver
 # ------------------------------------------------------------------------------
-if(CHORNOBYL_BUILD_LAUNCHER)
+if(CHERNOBYL_BUILD_LAUNCHER)
     add_subdirectory(Launcher-AntiCheat)
 endif()
 
 # ------------------------------------------------------------------------------
 # /Client-Mod — UE4SS C++20 Mod DLL for Stalker2-Win64-Shipping.exe
 # ------------------------------------------------------------------------------
-if(CHORNOBYL_BUILD_CLIENT_MOD)
+if(CHERNOBYL_BUILD_CLIENT_MOD)
     add_subdirectory(Client-Mod)
 endif()
 
 # ------------------------------------------------------------------------------
 # /Tests — Automated QA, Fuzzing, Zero-Alloc & Concurrency CTest Suite
 # ------------------------------------------------------------------------------
-if(CHORNOBYL_BUILD_TESTS)
+if(CHERNOBYL_BUILD_TESTS)
     enable_testing()
     add_subdirectory(Tests)
 endif()

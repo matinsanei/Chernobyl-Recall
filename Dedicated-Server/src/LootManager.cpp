@@ -3,7 +3,7 @@
 #include <algorithm>
 #include <functional>
 
-namespace chornobyl::server {
+namespace chernobyl::server {
 
 namespace {
 
@@ -165,4 +165,4 @@ void LootManager::applyItemToLoadout(const net::WorldLootItem& item, net::Player
     }
 }
 
-} // namespace chornobyl::server
+} // namespace chernobyl::server

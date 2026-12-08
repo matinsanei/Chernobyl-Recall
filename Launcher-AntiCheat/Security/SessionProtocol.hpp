@@ -4,11 +4,11 @@
 #include <cstdint>
 #include <type_traits>
 
-namespace chornobyl::security {
+namespace chernobyl::security {
 
 inline constexpr uint32_t kSessionIpcMagic   = 0x43524950U; // 'CRIP'
 inline constexpr uint32_t kSessionIpcVersion = 1U;
-inline constexpr const wchar_t* kSessionIpcMappingName = L"Local\\ChornobylRecall_SessionToken_v1";
+inline constexpr const wchar_t* kSessionIpcMappingName = L"Local\\ChernobylRecall_SessionToken_v1";
 
 #pragma pack(push, 1)
 
@@ -31,4 +31,4 @@ static_assert(std::is_standard_layout_v<SessionIpcToken>);
 
 #pragma pack(pop)
 
-} // namespace chornobyl::security
+} // namespace chernobyl::security

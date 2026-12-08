@@ -1,7 +1,7 @@
 #pragma once
 
 // /Master-Server/include/MasterServerCore.hpp
-// Multi-lobby Master Server and Matchmaker for Chornobyl: Recall.
+// Multi-lobby Master Server and Matchmaker for Chernobyl: Recall.
 // Coordinates 10+ concurrent 100-player game servers with zero heap allocations in hot paths.
 
 #include "MasterServerPackets.hpp"
@@ -15,7 +15,7 @@
 #include <cstdint>
 #include <span>
 
-namespace chornobyl::master {
+namespace chernobyl::master {
 
 struct GameServerRecord {
     uint32_t             serverId           = 0;
@@ -90,4 +90,4 @@ private:
     bool usingDevKey_ = false;
 };
 
-} // namespace chornobyl::master
+} // namespace chernobyl::master

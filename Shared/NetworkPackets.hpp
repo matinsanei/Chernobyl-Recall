@@ -13,7 +13,7 @@
 #include <span>
 #include <type_traits>
 
-namespace chornobyl::crypto {
+namespace chernobyl::crypto {
 
 /// Constant-time 32-byte digest comparison (prevents timing side-channels).
 [[nodiscard]] inline bool constantTimeEqual(
@@ -158,9 +158,9 @@ namespace chornobyl::crypto {
     return sha256(outerBuf);
 }
 
-} // namespace chornobyl::crypto
+} // namespace chernobyl::crypto
 
-namespace chornobyl::net {
+namespace chernobyl::net {
 
 inline constexpr uint16_t kProtocolMagic   = 0x4352; // 'CR'
 inline constexpr uint16_t kProtocolVersion = 3;
@@ -826,4 +826,4 @@ template <WirePacket PayloadT>
     return Vec3i16{clampI16(vx), clampI16(vy), clampI16(vz)};
 }
 
-} // namespace chornobyl::net
+} // namespace chernobyl::net

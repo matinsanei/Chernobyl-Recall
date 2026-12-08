@@ -99,8 +99,8 @@ Every ENet host (`Dedicated-Server` and `Client-Mod`) MUST be initialized with *
 Milestone 1 is **ONLY** considered complete when all 5 criteria below are verified:
 
 1. **Clean Compilation:**
-   - `ChornobylServer` compiles with zero warnings on Linux/Windows (`-std=c++20 -Wall -Wextra -Wpedantic -Werror` / `/std:c++20 /W4 /WX`).
-   - `ChornobylClientMod` compiles with zero warnings on Windows x64 (`ChornobylRecall.dll`).
+   - `ChernobylServer` compiles with zero warnings on Linux/Windows (`-std=c++20 -Wall -Wextra -Wpedantic -Werror` / `/std:c++20 /W4 /WX`).
+   - `ChernobylClientMod` compiles with zero warnings on Windows x64 (`ChernobylRecall.dll`).
 2. **Zero-Allocation Server Loop:**
    - `Dedicated-Server` binds UDP port cleanly and executes its 60Hz tick loop with zero dynamic heap allocations inside the tick function.
 3. **Two-Client Loopback Handshake (`127.0.0.1`):**
@@ -152,7 +152,7 @@ The server no longer emits one `S2C_PlayerState` datagram per player per tick (O
 - **Layered handshake budgets:** payload parsing/version validation happen first; then the **per-peer** control bucket (8/s burst 16); only then the **global CPU backstop** (1000/s burst 2000, sized above the theoretical 100-peer × 8/s ceiling). Global exhaustion answers `S2C_HandshakeAck(RejectedRateLimited)` on the open connection instead of silently dropping. Data-plane packets from unauthenticated peers are simply dropped.
 - **Idle-socket reaping:** staged challenges expire after 5 s and the peer's ENet connection is closed; a hard 15 s staging lifetime cannot be extended by trickling Hello retries. Unauthenticated sockets therefore cannot hold the host's 100 peer slots indefinitely.
 - **Client handshake resilience:** the client re-sends `C2S_Hello` (reliable) while unauthenticated, but pauses retries for 3 s after receiving a challenge so an in-flight challenge/response is never superseded; it never sends inputs/interacts before it has an assigned id.
-- **Dev-key containment:** the public `Chornobyl_Local_Dev_Loopback_Key` fallback is honoured **only for genuine loopback peers** on both the game server and the master server. Remote authentication/registration requires `CHORNOBYL_SERVER_KEY`.
+- **Dev-key containment:** the public `Chernobyl_Local_Dev_Loopback_Key` fallback is honoured **only for genuine loopback peers** on both the game server and the master server. Remote authentication/registration requires `CHERNOBYL_SERVER_KEY`.
 - **Per-peer datagram budget** (240/s burst 480) drops floods before any parsing/validation work.
 - **Per-peer challenge throttle** (8/s burst 16) and a 3-strike failure limit on `C2S_AuthResponse`.
 - **Anti-replay sequence window** (64-entry bitmap, wrap-safe RFC 1982 serial arithmetic) rejects duplicated/stale `C2S_WeaponFire.shotSequence` values, including across 32-bit wraparound.
@@ -182,8 +182,8 @@ The server no longer emits one `S2C_PlayerState` datagram per player per tick (O
 
 ```bash
 ctest --test-dir build --output-on-failure
-./build/bin/server/ChornobylTestBot --wall-test
-./build/bin/server/ChornobylTestBot --benchmark-ticks 600 --bots 100
+./build/bin/server/ChernobylTestBot --wall-test
+./build/bin/server/ChernobylTestBot --benchmark-ticks 600 --bots 100
 ```
 
 Passing criteria: `TestNetworkQos` (window/bucket/RTT/priority/batch/HMAC), `TestNetcodeLoopback` (2-client auth → batched sync → ack → pong → flood-drop), and the 100-bot p99 tick budget (< 16.6 ms).

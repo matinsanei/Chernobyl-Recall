@@ -1,14 +1,14 @@
 <p align="center">
-  <img src="Launcher-AntiCheat/Launcher/ui/assets/wallpaper.jpg" alt="Chornobyl: Recall — Hardcore Snowy Battle Royale" width="100%" />
+  <img src="Launcher-AntiCheat/Launcher/ui/assets/wallpaper.jpg" alt="Chernobyl: Recall — Hardcore Snowy Battle Royale" width="100%" />
 </p>
 
 <p align="center">
-  <img src="Launcher-AntiCheat/Launcher/ui/assets/logo.png" alt="Chornobyl: Recall Logo" width="120" />
+  <img src="Launcher-AntiCheat/Launcher/ui/assets/logo.png" alt="Chernobyl: Recall Logo" width="120" />
 </p>
 
-<h1 align="center">Chornobyl: Recall</h1>
+<h1 align="center">Chernobyl: Recall</h1>
 
-**Chornobyl: Recall** is an open-source, hardcore, snowy Battle Royale modification built on top of **S.T.A.L.K.E.R. 2: Heart of Chornobyl** (Unreal Engine 5.5.4).
+**Chernobyl: Recall** is an open-source, hardcore, snowy Battle Royale modification built on top of **S.T.A.L.K.E.R. 2: Heart of Chernobyl** (Unreal Engine 5.5.4).
 
 > **Status:** Foundational Architecture & Networking Scaffold (`v0.1.0`)
 
@@ -75,7 +75,7 @@ Full specification: [`Docs/INFRASTRUCTURE_SPEC.md` §6](Docs/INFRASTRUCTURE_SPEC
 ## Contributor Environment Setup
 
 ### 1. Prerequisites
-- **Game:** S.T.A.L.K.E.R. 2: Heart of Chornobyl (UE `5.5.4`, `Stalker2-Win64-Shipping.exe`)
+- **Game:** S.T.A.L.K.E.R. 2: Heart of Chernobyl (UE `5.5.4`, `Stalker2-Win64-Shipping.exe`)
 - **Toolchain:**
   - Windows (Client-Mod + Server): Visual Studio 2022 (MSVC v143, C++20) & CMake `3.24+`
   - Linux (Dedicated-Server only): GCC `13+` or Clang `17+` & CMake `3.24+`
@@ -100,28 +100,28 @@ Full specification: [`Docs/INFRASTRUCTURE_SPEC.md` §6](Docs/INFRASTRUCTURE_SPEC
 
 **Dedicated Server & Master Server (Linux or Windows):**
 ```bash
-cmake -B build -DCMAKE_BUILD_TYPE=Release -DCHORNOBYL_BUILD_SERVER=ON -DCHORNOBYL_BUILD_MASTER_SERVER=ON -DCHORNOBYL_BUILD_CLIENT_MOD=OFF
+cmake -B build -DCMAKE_BUILD_TYPE=Release -DCHERNOBYL_BUILD_SERVER=ON -DCHERNOBYL_BUILD_MASTER_SERVER=ON -DCHERNOBYL_BUILD_CLIENT_MOD=OFF
 cmake --build build --config Release -j
-./build/bin/master/ChornobylMasterServer --port 17770
-./build/bin/server/ChornobylServer --port 7777 --tickrate 60 --master-host 127.0.0.1:17770
+./build/bin/master/ChernobylMasterServer --port 17770
+./build/bin/server/ChernobylServer --port 7777 --tickrate 60 --master-host 127.0.0.1:17770
 ```
 
 **Containerized Node Deployment (Docker):**
 ```bash
-docker build -t chornobyl-recall-node .
+docker build -t chernobyl-recall-node .
 # Run Master Server:
-docker run -d -p 17770:17770/udp -e CHORNOBYL_SERVER_KEY="your-secret" chornobyl-recall-node ChornobylMasterServer --port 17770
+docker run -d -p 17770:17770/udp -e CHERNOBYL_SERVER_KEY="your-secret" chernobyl-recall-node ChernobylMasterServer --port 17770
 # Run Dedicated Game Server Node:
-docker run -d -p 7777:7777/udp -e CHORNOBYL_SERVER_KEY="your-secret" chornobyl-recall-node ChornobylServer --port 7777 --tickrate 60 --master-host <master-ip>:17770
+docker run -d -p 7777:7777/udp -e CHERNOBYL_SERVER_KEY="your-secret" chernobyl-recall-node ChernobylServer --port 7777 --tickrate 60 --master-host <master-ip>:17770
 ```
 
 **Client Mod + Dedicated Server (Windows x64):**
 ```powershell
-cmake -B build -G "Visual Studio 17 2022" -A x64 -DCHORNOBYL_FETCH_ENET=ON
+cmake -B build -G "Visual Studio 17 2022" -A x64 -DCHERNOBYL_FETCH_ENET=ON
 cmake --build build --config Release
 ```
-Copy `build/bin/client/Release/ChornobylRecall.dll` into your UE4SS mods folder:
-`Stalker2/Binaries/Win64/Mods/ChornobylRecall/dlls/main.dll` and register it in `mods.txt`.
+Copy `build/bin/client/Release/ChernobylRecall.dll` into your UE4SS mods folder:
+`Stalker2/Binaries/Win64/Mods/ChernobylRecall/dlls/main.dll` and register it in `mods.txt`.
 
 ### 4. Performance `Engine.ini` Overrides
 For competitive 100-player framerates on mid-range GPUs (e.g., RTX 4060), deploy the provided `Client-Mod/config/Engine.ini` overrides to disable heavy single-player Lumen GI/Reflections and tune shadow cascades while preserving winter atmospheric fog.

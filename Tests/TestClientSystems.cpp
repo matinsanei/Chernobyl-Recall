@@ -12,10 +12,10 @@
 #include <string>
 #include <vector>
 
-using namespace chornobyl::client;
-using namespace chornobyl::net;
-using namespace chornobyl::collision;
-using namespace chornobyl::server;
+using namespace chernobyl::client;
+using namespace chernobyl::net;
+using namespace chernobyl::collision;
+using namespace chernobyl::server;
 
 int main() {
     // -----------------------------------------------------------------------
@@ -62,7 +62,7 @@ int main() {
             mgr->onPlayerStateReceived(1000, st);
         }
         mgr->tickInterpolation(1050);
-        chornobyl::test::reportPass();
+        chernobyl::test::reportPass();
     }
 
     // -----------------------------------------------------------------------
@@ -108,7 +108,7 @@ int main() {
     // -----------------------------------------------------------------------
     {
         // Build a synthetic floor quad + concrete wall box in .chcol format
-        std::vector<chornobyl::collision::Vec3f> verts{
+        std::vector<chernobyl::collision::Vec3f> verts{
             {-1000.f, -1000.f, 0.f}, {1000.f, -1000.f, 0.f}, {1000.f, 1000.f, 0.f}, {-1000.f, 1000.f, 0.f}
         };
         std::vector<ColTriangle> tris{
@@ -130,7 +130,7 @@ int main() {
         CH_EXPECT_TRUE(bytes > sizeof(ChColFileHeader));
 
         const std::string tmpPath =
-            (std::filesystem::temp_directory_path() / "chornobyl_roundtrip_test.chcol").string();
+            (std::filesystem::temp_directory_path() / "chernobyl_roundtrip_test.chcol").string();
         std::FILE* fp = std::fopen(tmpPath.c_str(), "wb");
         CH_EXPECT_TRUE(fp != nullptr);
         if (fp) {

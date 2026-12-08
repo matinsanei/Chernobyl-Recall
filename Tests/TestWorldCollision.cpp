@@ -6,7 +6,7 @@
 #include <cstring>
 #include <span>
 
-using namespace chornobyl::collision;
+using namespace chernobyl::collision;
 
 int main() {
     std::array<Vec3f, 3> verts{{

@@ -30,7 +30,7 @@
 #include <string_view>
 #include <thread>
 
-namespace chornobyl::client {
+namespace chernobyl::client {
 
 namespace {
 
@@ -41,16 +41,16 @@ namespace {
 
 } // namespace
 
-class ChornobylRecallMod final : public RC::CppUserModBase {
+class ChernobylRecallMod final : public RC::CppUserModBase {
 public:
-    ChornobylRecallMod() : RC::CppUserModBase() {
-        ModName        = STR("ChornobylRecall");
+    ChernobylRecallMod() : RC::CppUserModBase() {
+        ModName        = STR("ChernobylRecall");
         ModVersion     = STR("0.1.0");
-        ModDescription = STR("Chornobyl: Recall Battle Royale Client Mod");
-        ModAuthors     = STR("Chornobyl: Recall Contributors");
+        ModDescription = STR("Chernobyl: Recall Battle Royale Client Mod");
+        ModAuthors     = STR("Chernobyl: Recall Contributors");
     }
 
-    ~ChornobylRecallMod() override {
+    ~ChernobylRecallMod() override {
         stopNetworkThread();
     }
 
@@ -86,7 +86,7 @@ public:
 
         if (sessionEnded_.load(std::memory_order_relaxed) && !sessionEndLogged_) {
             sessionEndLogged_ = true;
-            std::printf("[ChornobylRecall] Session ended by server (reason=%u).\n",
+            std::printf("[ChernobylRecall] Session ended by server (reason=%u).\n",
                         static_cast<unsigned>(disconnectReason_.load(std::memory_order_relaxed)));
         }
 
@@ -201,7 +201,7 @@ private:
         if (cmdLine == nullptr) return;
         const std::wstring_view view(cmdLine);
 
-        if (const std::size_t tokPos = view.find(L"-chornobyl_token="); tokPos != std::wstring_view::npos) {
+        if (const std::size_t tokPos = view.find(L"-chernobyl_token="); tokPos != std::wstring_view::npos) {
             const std::size_t valStart = tokPos + 17;
             const std::size_t valEnd   = view.find(L' ', valStart);
             const std::wstring_view hex = view.substr(valStart, valEnd == std::wstring_view::npos ? std::wstring_view::npos : valEnd - valStart);
@@ -224,7 +224,7 @@ private:
             }
         }
 
-        if (const std::size_t srvPos = view.find(L"-chornobyl_server="); srvPos != std::wstring_view::npos) {
+        if (const std::size_t srvPos = view.find(L"-chernobyl_server="); srvPos != std::wstring_view::npos) {
             const std::size_t valStart = srvPos + 18;
             const std::size_t valEnd   = view.find(L' ', valStart);
             const std::wstring_view srv = view.substr(valStart, valEnd == std::wstring_view::npos ? std::wstring_view::npos : valEnd - valStart);
@@ -630,11 +630,11 @@ private:
     std::chrono::steady_clock::time_point lastGameTick_{};
 };
 
-} // namespace chornobyl::client
+} // namespace chernobyl::client
 
 extern "C" {
 __declspec(dllexport) RC::CppUserModBase* start_mod() {
-    return new chornobyl::client::ChornobylRecallMod();
+    return new chernobyl::client::ChernobylRecallMod();
 }
 
 __declspec(dllexport) void uninstall_mod(RC::CppUserModBase* mod) {

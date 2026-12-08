@@ -1,7 +1,7 @@
-# AGENTS.md — Universal AI Agent Rulebook for Chornobyl: Recall
+# AGENTS.md — Universal AI Agent Rulebook for Chernobyl: Recall
 
 > **Applies to:** All AI coding assistants, autonomous agents, and contributors generating code or documentation in this repository.
-> **Target:** *Chornobyl: Recall* — Open-source Battle Royale mod for S.T.A.L.K.E.R. 2: Heart of Chornobyl (Unreal Engine 5.5.4).
+> **Target:** *Chernobyl: Recall* — Open-source Battle Royale mod for S.T.A.L.K.E.R. 2: Heart of Chernobyl (Unreal Engine 5.5.4).
 
 ---
 

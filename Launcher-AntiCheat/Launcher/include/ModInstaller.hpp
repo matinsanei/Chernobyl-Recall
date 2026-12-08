@@ -10,7 +10,7 @@
 #include <string>
 #include <vector>
 
-namespace chornobyl::launcher {
+namespace chernobyl::launcher {
 
 struct ModManifestEntry {
     std::filesystem::path   relativeTargetPath{};
@@ -30,7 +30,7 @@ class ModInstaller {
 public:
     using ProgressCallback = std::function<void(const std::string& stage, int percent)>;
 
-    /// Builds default Chornobyl: Recall deployment manifest (DLL, INIs, .chcol maps)
+    /// Builds default Chernobyl: Recall deployment manifest (DLL, INIs, .chcol maps)
     /// from `stagingSourceDir` (or synthesizes deterministic placeholders if `synthesizeMissing` is true).
     [[nodiscard]] static std::vector<ModManifestEntry> buildDefaultManifest(
         const std::filesystem::path& stagingSourceDir,
@@ -49,4 +49,4 @@ public:
         const ProgressCallback& onProgress = nullptr) noexcept;
 };
 
-} // namespace chornobyl::launcher
+} // namespace chernobyl::launcher

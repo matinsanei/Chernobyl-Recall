@@ -18,7 +18,7 @@ void handleSignal(int /*sig*/) {
     gRunning.store(false, std::memory_order_relaxed);
 }
 
-void parseArgs(int argc, char** argv, chornobyl::server::ServerConfig& cfg) {
+void parseArgs(int argc, char** argv, chernobyl::server::ServerConfig& cfg) {
     for (int i = 1; i < argc; ++i) {
         if (std::strcmp(argv[i], "--port") == 0 && i + 1 < argc) {
             cfg.port = static_cast<uint16_t>(std::atoi(argv[++i]));
@@ -45,11 +45,11 @@ int main(int argc, char** argv) {
     std::signal(SIGINT, handleSignal);
     std::signal(SIGTERM, handleSignal);
 
-    chornobyl::server::ServerConfig config{};
+    chernobyl::server::ServerConfig config{};
     parseArgs(argc, argv, config);
 
-    auto serverPtr = std::make_unique<chornobyl::server::ServerCore>(config);
-    chornobyl::server::ServerCore& server = *serverPtr;
+    auto serverPtr = std::make_unique<chernobyl::server::ServerCore>(config);
+    chernobyl::server::ServerCore& server = *serverPtr;
     if (!server.initialize()) {
         return 1;
     }
@@ -106,6 +106,6 @@ int main(int argc, char** argv) {
         }
     }
 
-    std::printf("[ChornobylServer] Shutting down cleanly.\n");
+    std::printf("[ChernobylServer] Shutting down cleanly.\n");
     return 0;
 }

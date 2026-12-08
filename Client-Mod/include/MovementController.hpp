@@ -9,7 +9,7 @@ namespace RC::Unreal {
 class UObject;
 }
 
-namespace chornobyl::client {
+namespace chernobyl::client {
 
 struct LocalMovementSample {
     net::Vec3f position{};
@@ -48,4 +48,4 @@ private:
     bool                prevJump_       = false;
 };
 
-} // namespace chornobyl::client
+} // namespace chernobyl::client

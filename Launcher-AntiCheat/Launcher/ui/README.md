@@ -1,6 +1,6 @@
-# Chornobyl: Recall Launcher
+# Chernobyl: Recall Launcher
 
-A modern Electron-based launcher for the Chornobyl: Recall Battle Royale mod.
+A modern Electron-based launcher for the Chernobyl: Recall Battle Royale mod.
 
 ## Features
 

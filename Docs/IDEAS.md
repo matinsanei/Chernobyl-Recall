@@ -1,6 +1,6 @@
 # Project Ideas & Future Architecture Notebook
 
-> A living notebook of architectural ideas, community-scaling concepts, and experimental features for **Chornobyl: Recall**.
+> A living notebook of architectural ideas, community-scaling concepts, and experimental features for **Chernobyl: Recall**.
 
 ---
 

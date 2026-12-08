@@ -22,15 +22,15 @@
 
 namespace {
 
-namespace net       = chornobyl::net;
-namespace server    = chornobyl::server;
-namespace collision = chornobyl::collision;
-namespace master    = chornobyl::master;
+namespace net       = chernobyl::net;
+namespace server    = chernobyl::server;
+namespace collision = chernobyl::collision;
+namespace master    = chernobyl::master;
 
 // Pull in all names from net and server for packet types / constants
-using namespace chornobyl::net;
-using namespace chornobyl::server;
-// chornobyl::collision::Vec3f is accessed via collision:: alias below to avoid ambiguity with net::Vec3f.
+using namespace chernobyl::net;
+using namespace chernobyl::server;
+// chernobyl::collision::Vec3f is accessed via collision:: alias below to avoid ambiguity with net::Vec3f.
 
 struct BotClient {
     ENetHost* host          = nullptr;
@@ -48,11 +48,11 @@ struct BotClient {
 
 [[nodiscard]] std::array<uint8_t, 32> testSessionAuthKey() noexcept {
     std::array<uint8_t, 32> key{};
-    if (const char* envKey = std::getenv("CHORNOBYL_SERVER_KEY")) {
+    if (const char* envKey = std::getenv("CHERNOBYL_SERVER_KEY")) {
         const std::size_t len = (std::strlen(envKey) < key.size()) ? std::strlen(envKey) : key.size();
         std::memcpy(key.data(), envKey, len);
     } else {
-        constexpr const char kDevKey[] = "Chornobyl_Local_Dev_Loopback_Key";
+        constexpr const char kDevKey[] = "Chernobyl_Local_Dev_Loopback_Key";
         std::memcpy(key.data(), kDevKey, sizeof(kDevKey) - 1);
     }
     return key;

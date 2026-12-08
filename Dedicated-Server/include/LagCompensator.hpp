@@ -10,7 +10,7 @@
 #include <cstddef>
 #include <cstdint>
 
-namespace chornobyl::server {
+namespace chernobyl::server {
 
 inline constexpr std::size_t kLagHistoryCapacity        = 64;     // ~1066ms at 60Hz
 inline constexpr uint64_t    kMaxLagRewindMs            = 250ULL; // Anti-lag-switch clamp
@@ -77,4 +77,4 @@ private:
     std::size_t count_ = 0; // Number of valid snapshots (<= kLagHistoryCapacity)
 };
 
-} // namespace chornobyl::server
+} // namespace chernobyl::server

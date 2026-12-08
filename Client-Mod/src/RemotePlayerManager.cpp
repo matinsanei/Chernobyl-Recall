@@ -10,7 +10,7 @@
 
 #include <algorithm>
 
-namespace chornobyl::client {
+namespace chernobyl::client {
 
 namespace {
 
@@ -136,4 +136,4 @@ void RemotePlayerManager::applyEquippedWeaponMesh(RemotePlayerProxy& proxy, uint
     (void)weaponId;
 }
 
-} // namespace chornobyl::client
+} // namespace chernobyl::client

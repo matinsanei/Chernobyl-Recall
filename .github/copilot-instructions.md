@@ -1,6 +1,6 @@
-# GitHub Copilot Instructions — Chornobyl: Recall
+# GitHub Copilot Instructions — Chernobyl: Recall
 
-You are assisting on **Chornobyl: Recall**, an open-source hardcore Battle Royale mod for **S.T.A.L.K.E.R. 2: Heart of Chornobyl** (Unreal Engine `5.5.4`).
+You are assisting on **Chernobyl: Recall**, an open-source hardcore Battle Royale mod for **S.T.A.L.K.E.R. 2: Heart of Chernobyl** (Unreal Engine `5.5.4`).
 
 ## Repository Boundaries
 - `/Shared`: Header-only C++20 wire structs (`NetworkPackets.hpp`), opcodes, and quantization math. Must remain platform-agnostic (no `Windows.h`, no `enet.h`, no UE headers).

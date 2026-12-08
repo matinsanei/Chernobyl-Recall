@@ -8,7 +8,7 @@
 #include "MockUE5SDK.hpp"
 #endif
 
-namespace chornobyl::client {
+namespace chernobyl::client {
 
 void LootAndLoadoutBridge::onLootSpawnBatch(const net::S2C_LootSpawnBatchPacket& batch) noexcept {
     const uint16_t count = (batch.itemCount <= net::kLootBatchCapacity)
@@ -96,4 +96,4 @@ void LootAndLoadoutBridge::applyAuthoritativeVitalsToUnreal() noexcept {
     }
 }
 
-} // namespace chornobyl::client
+} // namespace chernobyl::client

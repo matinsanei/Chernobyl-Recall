@@ -16,7 +16,7 @@
 #include <array>
 #include <cstdint>
 
-namespace chornobyl::client {
+namespace chernobyl::client {
 
 inline constexpr std::size_t kMaxSquadSize = 4;
 
@@ -90,9 +90,9 @@ private:
     LobbyCameraView     cameraView_ = LobbyCameraView::MainCharacterView;
 
 #ifndef USE_LIVE_DUMPER7_SDK
-    RC::Unreal::UNiagaraSystem         anomalySys_{STR("/Game/ChornobylRecall/VFX/NS_AnomalySparks")};
-    RC::Unreal::UNiagaraSystem         smokeSys_{STR("/Game/ChornobylRecall/VFX/NS_BarrelSmoke")};
-    RC::Unreal::UNiagaraSystem         snowSys_{STR("/Game/ChornobylRecall/VFX/NS_LobbySnow")};
+    RC::Unreal::UNiagaraSystem         anomalySys_{STR("/Game/ChernobylRecall/VFX/NS_AnomalySparks")};
+    RC::Unreal::UNiagaraSystem         smokeSys_{STR("/Game/ChernobylRecall/VFX/NS_BarrelSmoke")};
+    RC::Unreal::UNiagaraSystem         snowSys_{STR("/Game/ChernobylRecall/VFX/NS_LobbySnow")};
     RC::Unreal::UNiagaraComponent      anomalyNiagara_{};
     RC::Unreal::UNiagaraComponent      smokeNiagara_{};
     RC::Unreal::UNiagaraComponent      snowNiagara_{};
@@ -102,4 +102,4 @@ private:
 #endif
 };
 
-} // namespace chornobyl::client
+} // namespace chernobyl::client

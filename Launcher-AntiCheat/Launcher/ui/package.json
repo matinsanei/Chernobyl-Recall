@@ -1,7 +1,7 @@
 {
-  "name": "chornobyl-recall-launcher",
+  "name": "chernobyl-recall-launcher",
   "version": "0.1.0",
-  "description": "Chornobyl: Recall Game Launcher",
+  "description": "Chernobyl: Recall Game Launcher",
   "main": "main.js",
   "scripts": {
     "dev:ui": "vite",
@@ -13,7 +13,7 @@
     "build:linux": "npm run build:ui && electron-builder --linux",
     "build:mac": "npm run build:ui && electron-builder --mac"
   },
-  "author": "Chornobyl: Recall Team",
+  "author": "Chernobyl: Recall Team",
   "license": "GPL-3.0",
   "devDependencies": {
     "@vitejs/plugin-react": "^6.3.1",
@@ -25,8 +25,8 @@
     "vite": "^8.4.1"
   },
   "build": {
-    "appId": "com.chornobylrecall.launcher",
-    "productName": "Chornobyl: Recall Launcher",
+    "appId": "com.chernobylrecall.launcher",
+    "productName": "Chernobyl: Recall Launcher",
     "directories": {
       "output": "dist"
     },
@@ -53,7 +53,7 @@
       ],
       "icon": "assets/icon.png",
       "category": "Game",
-      "maintainer": "Chornobyl: Recall Team <maintainers@chornobyl-recall.local>"
+      "maintainer": "Chernobyl: Recall Team <maintainers@chernobyl-recall.local>"
     },
     "mac": {
       "target": "dmg",

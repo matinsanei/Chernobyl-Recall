@@ -7,7 +7,7 @@
 
 namespace {
 
-chornobyl::master::MasterServerCore* g_serverInstance = nullptr;
+chernobyl::master::MasterServerCore* g_serverInstance = nullptr;
 
 void handleSignal(int sig) {
     std::printf("\n[MasterServer] Caught signal %d, shutting down cleanly...\n", sig);
@@ -19,18 +19,18 @@ void handleSignal(int sig) {
 } // namespace
 
 int main(int argc, char** argv) {
-    uint16_t port = chornobyl::master::kDefaultMasterPort;
+    uint16_t port = chernobyl::master::kDefaultMasterPort;
 
     for (int i = 1; i < argc; ++i) {
         if (std::strcmp(argv[i], "--port") == 0 && i + 1 < argc) {
             port = static_cast<uint16_t>(std::atoi(argv[++i]));
         } else if (std::strcmp(argv[i], "--help") == 0) {
-            std::printf("Usage: ChornobylMasterServer [--port <port>]\n");
+            std::printf("Usage: ChernobylMasterServer [--port <port>]\n");
             return 0;
         }
     }
 
-    chornobyl::master::MasterServerCore masterServer;
+    chernobyl::master::MasterServerCore masterServer;
     g_serverInstance = &masterServer;
 
     std::signal(SIGINT, handleSignal);

@@ -4,7 +4,7 @@
 
 #include <cmath>
 
-using namespace chornobyl::net;
+using namespace chernobyl::net;
 
 int main() {
     // 1. Extreme map coordinate precision (+/- 500,000 UE units) -> error < 0.5 cm

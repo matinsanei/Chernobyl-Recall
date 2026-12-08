@@ -6,8 +6,8 @@
 
 namespace {
 
-void runCliSession(const chornobyl::launcher::LauncherHostConfig& cfg) {
-    chornobyl::launcher::HeadlessMockUIHost host;
+void runCliSession(const chernobyl::launcher::LauncherHostConfig& cfg) {
+    chernobyl::launcher::HeadlessMockUIHost host;
     host.setEventCallback([](const std::string& ev) {
         std::printf("[LauncherEvent] %s\n", ev.c_str());
     });
@@ -25,7 +25,7 @@ void runCliSession(const chornobyl::launcher::LauncherHostConfig& cfg) {
 #include <Windows.h>
 
 int wmain(int argc, wchar_t** argv) {
-    chornobyl::launcher::LauncherHostConfig cfg{};
+    chernobyl::launcher::LauncherHostConfig cfg{};
     bool headlessCli = false;
 
     for (int i = 1; i < argc; ++i) {
@@ -43,7 +43,7 @@ int wmain(int argc, wchar_t** argv) {
         return 0;
     }
 
-    chornobyl::launcher::WebView2LauncherHost uiHost;
+    chernobyl::launcher::WebView2LauncherHost uiHost;
     if (!uiHost.initialize(cfg)) {
         return 1;
     }
@@ -52,7 +52,7 @@ int wmain(int argc, wchar_t** argv) {
 }
 #else
 int main(int argc, char** argv) {
-    chornobyl::launcher::LauncherHostConfig cfg{};
+    chernobyl::launcher::LauncherHostConfig cfg{};
     for (int i = 1; i < argc; ++i) {
         if (std::strcmp(argv[i], "--mock-game-dir") == 0 && i + 1 < argc) {
             cfg.mockGameDir = std::filesystem::path(argv[++i]);
