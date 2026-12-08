@@ -193,7 +193,7 @@ export default function App() {
     toast?.type === 'error'
       ? 'border-red-500/50 text-red-200'
       : toast?.type === 'success'
-        ? 'border-emerald-400/50 text-emerald-200'
+        ? 'border-sky-400/50 text-sky-200'
         : 'border-[#C084FC]/45 text-gray-100';
 
   return (

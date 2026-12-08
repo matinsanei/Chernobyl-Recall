@@ -435,9 +435,9 @@ export default function PlayPage({
             )}
 
             {mmAssignment ? (
-              <div className="rounded-sm border border-emerald-500/40 bg-emerald-500/10 p-4 flex flex-wrap items-center justify-between gap-4">
+              <div className="rounded-sm border border-sky-400/40 bg-sky-500/10 p-4 flex flex-wrap items-center justify-between gap-4">
                 <div>
-                  <div className="flex items-center gap-2 text-xs font-bold tracking-widest text-emerald-400 uppercase mb-1">
+                  <div className="flex items-center gap-2 text-xs font-bold tracking-widest text-sky-300 uppercase mb-1">
                     <CheckmarkFilled size={16} />
                     MATCH FOUND // READY FOR INSERTION
                   </div>
@@ -565,7 +565,7 @@ export default function PlayPage({
                       {account.clan_tag ? `[${account.clan_tag}]` : 'NO CLAN'}
                     </div>
                   </div>
-                  <span className="px-2.5 py-1 rounded-sm bg-emerald-500/15 border border-emerald-500/35 text-emerald-400 text-[11px] font-bold tracking-wider">
+                  <span className="px-2.5 py-1 rounded-sm bg-sky-500/10 border border-sky-400/35 text-sky-300 text-[11px] font-bold tracking-wider">
                     ONLINE
                   </span>
                 </div>
@@ -579,14 +579,14 @@ export default function PlayPage({
                   </div>
                   <div className="rounded-sm bg-white/[0.03] border border-white/10 p-2.5">
                     <div className="text-[10px] uppercase tracking-wider text-zinc-400">STATUS</div>
-                    <div className="text-sm font-bold text-emerald-400">COMBAT READY</div>
+                    <div className="text-sm font-bold text-sky-300">COMBAT READY</div>
                   </div>
                 </div>
               </div>
             ) : (
               <div className="space-y-3">
-                <div className="rounded-sm border border-amber-500/30 bg-amber-500/10 p-3 text-xs text-amber-200 leading-relaxed">
-                  Operating in <span className="font-semibold">Guest Mode</span>. Sign in to
+                <div className="rounded-sm border border-[#C084FC]/30 bg-[#7303F7]/10 p-3 text-xs text-slate-300 leading-relaxed">
+                  Operating in <span className="font-semibold text-[#C084FC]">Guest Mode</span>. Sign in to
                   enable ranked matchmaking, clan ops, and cloud loadout sync.
                 </div>
                 <button
@@ -663,7 +663,7 @@ export default function PlayPage({
                   <Chip size={15} className="text-[#C084FC]" />
                   UE4SS 5.5.4 Hook
                 </span>
-                <span className="inline-flex items-center gap-1 text-emerald-400 font-semibold">
+                <span className="inline-flex items-center gap-1 text-sky-300 font-semibold">
                   <CheckmarkFilled size={14} /> READY
                 </span>
               </li>
@@ -672,7 +672,7 @@ export default function PlayPage({
                   <Wifi size={15} className="text-[#C084FC]" />
                   ENet UDP
                 </span>
-                <span className="inline-flex items-center gap-1 text-emerald-400 font-semibold">
+                <span className="inline-flex items-center gap-1 text-sky-300 font-semibold">
                   <CheckmarkFilled size={14} /> 60HZ
                 </span>
               </li>
@@ -682,11 +682,11 @@ export default function PlayPage({
                   AC Session Attestation
                 </span>
                 {isAuthed ? (
-                  <span className="inline-flex items-center gap-1 text-emerald-400 font-semibold">
+                  <span className="inline-flex items-center gap-1 text-sky-300 font-semibold">
                     <CheckmarkFilled size={14} /> VERIFIED
                   </span>
                 ) : (
-                  <span className="text-amber-400 font-semibold">STANDBY</span>
+                  <span className="text-[#C084FC] font-semibold">STANDBY</span>
                 )}
               </li>
             </ul>

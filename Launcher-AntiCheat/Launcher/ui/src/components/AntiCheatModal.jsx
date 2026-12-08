@@ -132,7 +132,7 @@ export default function AntiCheatModal({
         {/* Header */}
         <div className="flex items-center justify-between px-5 py-3.5 border-b border-white/10 bg-white/[0.02]">
           <div className="flex items-center gap-2">
-            <Security size={16} className="text-emerald-400" aria-hidden="true" />
+            <Security size={16} className="text-sky-400" aria-hidden="true" />
             <h2
               id="ac-modal-title"
               className="font-display font-bold text-sm tracking-wider text-white uppercase"
@@ -157,7 +157,7 @@ export default function AntiCheatModal({
             <div className="flex items-center justify-between gap-3">
               <div className="flex items-center gap-2">
                 {localCheck.ok ? (
-                  <CheckmarkFilled size={16} className="text-emerald-400" aria-hidden="true" />
+                  <CheckmarkFilled size={16} className="text-sky-400" aria-hidden="true" />
                 ) : (
                   <WarningAlt size={16} className="text-red-400" aria-hidden="true" />
                 )}
@@ -207,8 +207,8 @@ export default function AntiCheatModal({
             )}
 
             {attestState.status === 'guest' && (
-              <div className="flex items-center justify-between gap-3 rounded-[2px] bg-amber-500/10 border border-amber-400/30 px-3 py-2.5">
-                <span className="text-xs text-amber-300">
+              <div className="flex items-center justify-between gap-3 rounded-[2px] bg-purple-500/10 border border-purple-400/30 px-3 py-2.5">
+                <span className="text-xs text-slate-300">
                   Local SHA-256: Verified (OK) · Guest mode: Sign in to sync Ed25519 attestation &amp; view server flags.
                 </span>
                 <button
@@ -254,7 +254,7 @@ export default function AntiCheatModal({
             )}
 
             {attestState.status === 'offline' && (
-              <div className="flex items-center gap-2 text-xs text-amber-300 bg-amber-500/10 border border-amber-400/25 px-3 py-2 rounded-[2px]">
+              <div className="flex items-center gap-2 text-xs text-purple-300 bg-purple-500/10 border border-purple-400/25 px-3 py-2 rounded-[2px]">
                 <WarningAlt size={15} aria-hidden="true" />
                 <span>Local SHA-256 Verified · Control-Plane offline ({attestState.error})</span>
               </div>

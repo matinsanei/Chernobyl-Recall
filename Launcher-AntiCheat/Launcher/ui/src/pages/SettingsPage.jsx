@@ -309,7 +309,7 @@ export default function SettingsPage({ showToast }) {
                 {pingStatus && (
                   <div
                     className={`mt-1.5 text-[11px] font-space-grotesk flex items-center gap-1.5 ${
-                      pingStatus.ok ? 'text-emerald-400' : 'text-red-400'
+                      pingStatus.ok ? 'text-sky-300' : 'text-red-400'
                     }`}
                   >
                     {pingStatus.ok ? <CheckmarkFilled size={13} /> : <WarningAlt size={13} />}
@@ -423,7 +423,7 @@ export default function SettingsPage({ showToast }) {
                 {verifyStatus && (
                   <div
                     className={`mt-1.5 text-[11px] font-space-grotesk flex items-center gap-1.5 ${
-                      verifyStatus.ok ? 'text-emerald-400' : 'text-amber-400'
+                      verifyStatus.ok ? 'text-sky-300' : 'text-[#C084FC]'
                     }`}
                   >
                     {verifyStatus.ok ? <CheckmarkFilled size={13} /> : <WarningAlt size={13} />}

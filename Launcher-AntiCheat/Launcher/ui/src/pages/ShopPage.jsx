@@ -92,8 +92,8 @@ const RARITY_FILTERS = ['ALL', 'TACTICAL', 'EPIC', 'LEGENDARY'];
 function getRarityStyles(rarity) {
   if (rarity === 'LEGENDARY') {
     return {
-      badge: 'border-amber-400/50 bg-amber-400/15 text-amber-300',
-      border: 'hover:border-amber-400/50',
+      badge: 'border-[#C084FC]/60 bg-[#7303F7]/25 text-purple-100',
+      border: 'hover:border-[#C084FC]/60',
     };
   }
   if (rarity === 'EPIC') {
@@ -103,8 +103,8 @@ function getRarityStyles(rarity) {
     };
   }
   return {
-    badge: 'border-emerald-400/45 bg-emerald-500/15 text-emerald-300',
-    border: 'hover:border-emerald-400/45',
+    badge: 'border-sky-400/40 bg-sky-500/10 text-sky-200',
+    border: 'hover:border-sky-400/40',
   };
 }
 
@@ -272,7 +272,7 @@ export default function ShopPage({ showToast }) {
                 <div className="flex items-center justify-between gap-3 pt-3.5 border-t border-white/10">
                   <div className="inline-flex items-center gap-1.5 text-xs font-mono font-bold tabular-nums">
                     {isOwned ? (
-                      <span className="inline-flex items-center gap-1 text-emerald-400">
+                      <span className="inline-flex items-center gap-1 text-sky-300">
                         <Unlocked size={14} /> UNLOCKED
                       </span>
                     ) : (

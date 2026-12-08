@@ -92,10 +92,10 @@ export default function TopBar({
         <button
           type="button"
           onClick={onOpenAntiCheat}
-          className="inline-flex items-center gap-1.5 px-2 py-1 rounded-full bg-emerald-500/10 border border-emerald-400/35 text-[10px] font-bold tracking-[0.08em] text-emerald-300 hover:bg-emerald-500/20 hover:border-emerald-400/60 transition-colors whitespace-nowrap"
+          className="inline-flex items-center gap-1.5 px-2 py-1 rounded-full bg-sky-500/10 border border-sky-400/35 text-[10px] font-bold tracking-[0.08em] text-sky-200 hover:bg-sky-500/20 hover:border-sky-400/60 transition-colors whitespace-nowrap"
           title="Open Anti-Cheat & Integrity Telemetry"
         >
-          <span className="ac-pulse h-1.5 w-1.5 rounded-full bg-emerald-400 shadow-[0_0_8px_#34d399]" />
+          <span className="ac-pulse h-1.5 w-1.5 rounded-full bg-sky-400 shadow-[0_0_8px_#38bdf8]" />
           <Security size={12} aria-hidden="true" />
           <span>AC PROTECTED</span>
         </button>

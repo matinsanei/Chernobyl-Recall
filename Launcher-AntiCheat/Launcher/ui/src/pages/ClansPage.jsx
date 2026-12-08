@@ -225,7 +225,7 @@ export default function ClansPage({
                 </h2>
               </div>
               {!isAuthed && (
-                <span className="inline-flex items-center gap-1 text-[11px] font-space-grotesk text-amber-400 bg-amber-500/10 border border-amber-500/30 px-2 py-0.5 rounded-sm">
+                <span className="inline-flex items-center gap-1 text-[11px] font-space-grotesk text-[#C084FC] bg-[#7303F7]/10 border border-[#C084FC]/30 px-2 py-0.5 rounded-sm">
                   <Locked size={12} />
                   AUTH REQUIRED
                 </span>
@@ -452,7 +452,7 @@ export default function ClansPage({
                             </span>
                             <span className="badge badge-purple text-[11px]">{c.faction}</span>
                             {isMember && (
-                              <span className="text-[10px] font-space-grotesk font-bold px-1.5 py-0.5 rounded-sm bg-emerald-500/15 text-emerald-300 border border-emerald-500/30">
+                              <span className="text-[10px] font-space-grotesk font-bold px-1.5 py-0.5 rounded-sm bg-sky-500/15 text-sky-300 border border-sky-400/35">
                                 YOUR CLAN
                               </span>
                             )}

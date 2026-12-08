@@ -66,17 +66,17 @@ function inferZoneFromName(name, region) {
 
 function getPingBadgeClass(pingMs) {
   if (pingMs < 60) {
-    return 'text-emerald-400 bg-emerald-500/10 border-emerald-500/35';
+    return 'text-sky-300 bg-sky-500/10 border-sky-400/35';
   }
-  if (pingMs <= 110) {
-    return 'text-amber-300 bg-amber-500/10 border-amber-500/35';
+  if (pingMs <= 120) {
+    return 'text-[#C084FC] bg-[#7303F7]/15 border-[#C084FC]/35';
   }
   return 'text-red-400 bg-red-500/10 border-red-500/35';
 }
 
 function getFillColor(pct) {
   if (pct >= 85) return 'bg-red-500';
-  if (pct >= 50) return 'bg-amber-400';
+  if (pct >= 50) return 'bg-sky-400';
   return 'bg-[#7303F7]';
 }
 
@@ -256,7 +256,11 @@ export default function ZoneNodesPage({
               </div>
               <div
                 className={`text-lg font-bold tabular-nums mt-0.5 ${
-                  kpis.avgPing < 60 ? 'text-emerald-400' : 'text-amber-300'
+                  kpis.avgPing < 60
+                    ? 'text-sky-300'
+                    : kpis.avgPing <= 120
+                    ? 'text-[#C084FC]'
+                    : 'text-red-400'
                 }`}
               >
                 {kpis.avgPing}ms
@@ -384,7 +388,7 @@ export default function ZoneNodesPage({
                           <div className="flex items-center gap-2.5">
                             <span
                               className={`h-2 w-2 rounded-full shrink-0 ${
-                                isSelected ? 'bg-[#C084FC]' : 'bg-emerald-400'
+                                isSelected ? 'bg-[#C084FC]' : 'bg-sky-400'
                               }`}
                             />
                             <div>

@@ -13,9 +13,10 @@ export default {
         },
       },
       fontFamily: {
+        sans: ['Poppins', 'ui-sans-serif', 'system-ui', '-apple-system', 'sans-serif'],
         rogenz: ['Rogenz', 'sans-serif'],
-        display: ['Rogenz', 'ui-sans-serif', 'system-ui', 'sans-serif'],
-        'space-grotesk': ['ui-sans-serif', 'system-ui', '-apple-system', 'sans-serif'],
+        display: ['Rogenz', 'Poppins', 'ui-sans-serif', 'system-ui', 'sans-serif'],
+        'space-grotesk': ['Poppins', 'ui-sans-serif', 'system-ui', '-apple-system', 'sans-serif'],
       },
     },
   },

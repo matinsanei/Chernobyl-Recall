@@ -332,8 +332,8 @@ export default function LoadoutPage({ account, sessionToken, showToast }) {
 
         {/* Guest Notice Banner */}
         {!isAuthed && (
-          <div className="flex items-center gap-2 rounded-sm border border-amber-500/35 bg-amber-500/10 px-3.5 py-2 text-xs text-amber-200">
-            <WarningAlt size={15} className="shrink-0 text-amber-400" />
+          <div className="flex items-center gap-2 rounded-sm border border-[#C084FC]/30 bg-[#7303F7]/10 px-3.5 py-2 text-xs text-purple-200">
+            <WarningAlt size={15} className="shrink-0 text-[#C084FC]" />
             <span>
               <strong>Guest Mode:</strong> Loadout changes are saved locally in this browser. Sign
               in to sync your armory with the Control-Plane.
@@ -489,7 +489,7 @@ export default function LoadoutPage({ account, sessionToken, showToast }) {
 
               <div className="space-y-2 pt-2.5 border-t border-white/10">
                 {statusNote && (
-                  <div className="text-[11px] text-emerald-400 font-medium">{statusNote}</div>
+                  <div className="text-[11px] text-sky-300 font-medium">{statusNote}</div>
                 )}
                 <button
                   type="button"

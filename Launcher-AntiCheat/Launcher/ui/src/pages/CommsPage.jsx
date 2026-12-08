@@ -255,13 +255,13 @@ export default function CommsPage({
           <div
             className={`px-3 py-1.5 rounded-sm border text-xs font-space-grotesk font-bold tracking-wider flex items-center gap-2 ${
               wsConnected
-                ? 'bg-emerald-500/10 border-emerald-500/40 text-emerald-300'
+                ? 'bg-sky-500/10 border-sky-400/35 text-sky-300'
                 : 'bg-red-500/10 border-red-500/40 text-red-400'
             }`}
           >
             <span
               className={`w-2 h-2 rounded-full ${
-                wsConnected ? 'bg-emerald-400 animate-pulse' : 'bg-red-500'
+                wsConnected ? 'bg-sky-400 animate-pulse' : 'bg-red-500'
               }`}
             />
             {wsConnected ? 'CONNECTED // ENCRYPTED' : 'OFFLINE'}
@@ -366,7 +366,7 @@ export default function CommsPage({
             >
               {!sessionToken ? (
                 <div className="flex items-center justify-between gap-3 px-3 py-2 rounded-sm bg-white/[0.03] border border-white/[0.08]">
-                  <div className="flex items-center gap-2 text-xs text-amber-400 font-space-grotesk">
+                  <div className="flex items-center gap-2 text-xs text-purple-200 font-space-grotesk">
                     <Locked size={14} />
                     <span>Sign in to transmit on encrypted Zone frequencies</span>
                   </div>
@@ -437,7 +437,7 @@ export default function CommsPage({
                         style={{ width: `${c.progress}%` }}
                       />
                     </div>
-                    <div className="text-[10px] font-space-grotesk text-emerald-400 tracking-wider">
+                    <div className="text-[10px] font-space-grotesk text-sky-300 tracking-wider">
                       REWARD: {c.reward}
                     </div>
                   </div>
