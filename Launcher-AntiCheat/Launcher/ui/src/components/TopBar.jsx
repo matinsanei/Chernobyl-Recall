@@ -31,25 +31,25 @@ export default function TopBar({
   const clanTag = account?.clan_tag ? `[${account.clan_tag}] ` : '';
 
   return (
-    <header className="draggable relative z-30 h-14 w-full shrink-0 border-b border-white/10 bg-[#09090D]/80 backdrop-blur-xl px-3 flex items-center justify-between gap-2">
+    <header className="draggable relative z-30 h-16 w-full shrink-0 border-b border-white/10 bg-[#09090D]/85 backdrop-blur-xl px-4 flex items-center justify-between gap-2">
       {/* Left: Brand */}
-      <div className="no-drag flex items-center gap-2 shrink-0">
+      <div className="no-drag flex items-center gap-2.5 shrink-0">
         <button
           type="button"
           onClick={() => onSelectTab('play')}
-          className="flex items-center gap-2 focus:outline-none group"
+          className="flex items-center gap-2.5 focus:outline-none group"
           aria-label="Chornobyl Recall Home"
         >
           <img
             src="./assets/logo.png"
             alt="Chornobyl: Recall"
-            className="h-7 w-7 object-contain drop-shadow-[0_0_10px_rgba(115,3,247,0.5)]"
+            className="h-10 w-10 object-contain drop-shadow-[0_0_14px_rgba(115,3,247,0.65)] transition-transform duration-200 group-hover:scale-105"
           />
-          <div className="inline-flex items-stretch border border-white/85 rounded-[2px] overflow-hidden leading-none">
-            <span className="font-rogenz px-1.5 py-1 text-[10px] tracking-[0.12em] text-white bg-black/70 flex items-center">
+          <div className="inline-flex items-stretch border-2 border-white/90 rounded-[2px] overflow-hidden leading-none shadow-[0_0_16px_rgba(115,3,247,0.22)] transition-shadow duration-200 group-hover:shadow-[0_0_22px_rgba(192,132,252,0.45)]">
+            <span className="font-black px-2.5 py-1.5 text-[12px] tracking-[0.14em] text-white bg-black/80 flex items-center">
               CHORNOBYL
             </span>
-            <span className="font-rogenz px-1.5 py-1 text-[10px] tracking-[0.12em] text-white bg-[#7303F7] flex items-center">
+            <span className="font-rogenz px-2.5 py-1.5 text-[13px] tracking-[0.12em] text-white bg-[#7303F7] flex items-center">
               RECALL
             </span>
           </div>
@@ -69,17 +69,17 @@ export default function TopBar({
               type="button"
               onClick={() => onSelectTab(tab.id)}
               aria-current={isActive ? 'page' : undefined}
-              className={`relative h-full px-2.5 py-2 flex items-center text-[11px] font-bold tracking-[0.08em] uppercase whitespace-nowrap transition-colors ${
+              className={`relative h-full px-2 py-2 flex items-center text-[11px] font-bold tracking-[0.07em] uppercase whitespace-nowrap transition-all duration-150 active:scale-[0.97] ${
                 isActive
                   ? 'text-white'
-                  : 'text-gray-400 hover:text-gray-200'
+                  : 'text-gray-300/80 hover:text-white'
               }`}
             >
               <span>{tab.label}</span>
               {isActive && (
                 <span
                   aria-hidden="true"
-                  className="absolute bottom-0 left-1.5 right-1.5 h-[3px] bg-[#7303F7] shadow-[0_0_12px_#C084FC]"
+                  className="tab-indicator-enter absolute bottom-0 left-1 right-1 h-[3px] bg-[#7303F7] shadow-[0_0_12px_#C084FC]"
                 />
               )}
             </button>
@@ -95,7 +95,7 @@ export default function TopBar({
           className="inline-flex items-center gap-1.5 px-2 py-1 rounded-full bg-emerald-500/10 border border-emerald-400/35 text-[10px] font-bold tracking-[0.08em] text-emerald-300 hover:bg-emerald-500/20 hover:border-emerald-400/60 transition-colors whitespace-nowrap"
           title="Open Anti-Cheat & Integrity Telemetry"
         >
-          <span className="h-1.5 w-1.5 rounded-full bg-emerald-400 shadow-[0_0_8px_#34d399]" />
+          <span className="ac-pulse h-1.5 w-1.5 rounded-full bg-emerald-400 shadow-[0_0_8px_#34d399]" />
           <Security size={12} aria-hidden="true" />
           <span>AC PROTECTED</span>
         </button>

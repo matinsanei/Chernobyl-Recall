@@ -206,13 +206,13 @@ export default function App() {
             src={src}
             alt=""
             className={`absolute inset-0 w-full h-full object-cover transition-opacity duration-1000 ${
-              idx === bgIndex ? 'opacity-45' : 'opacity-0'
+              idx === bgIndex ? 'opacity-60' : 'opacity-0'
             }`}
           />
         ))}
-        {/* Smooth Vignette Scrim */}
-        <div className="absolute inset-0 bg-gradient-to-b from-[#09090D]/80 via-[#09090D]/55 to-[#09090D]/95" />
-        <div className="absolute inset-0 bg-[radial-gradient(circle_at_top_right,rgba(115,3,247,0.18),transparent_55%)]" />
+        {/* Subtle Vignette Scrim (lets Zone artwork breathe) */}
+        <div className="absolute inset-0 bg-gradient-to-b from-[#09090D]/50 via-[#09090D]/20 to-[#09090D]/65" />
+        <div className="absolute inset-0 bg-[radial-gradient(circle_at_top_right,rgba(115,3,247,0.06),transparent_55%)]" />
       </div>
 
       {/* Subtle Snow / Ash Canvas */}
@@ -234,24 +234,27 @@ export default function App() {
 
       {/* Main Full-Screen Page Container */}
       <main className="relative z-10 flex-1 min-h-0 overflow-y-auto custom-scrollbar">
-        <ActivePage
-          account={account}
-          sessionToken={sessionToken}
-          selectedNode={selectedNode}
-          setSelectedNode={setSelectedNode}
-          onNavigate={setActiveTab}
-          onOpenAuth={handleOpenAuth}
-          onRefreshAccount={refreshAccount}
-          showToast={showToast}
-        />
+        <div key={activeTab} className="page-enter h-full">
+          <ActivePage
+            account={account}
+            sessionToken={sessionToken}
+            selectedNode={selectedNode}
+            setSelectedNode={setSelectedNode}
+            onNavigate={setActiveTab}
+            onOpenAuth={handleOpenAuth}
+            onRefreshAccount={refreshAccount}
+            showToast={showToast}
+          />
+        </div>
       </main>
 
       {/* Bottom Toast Status Bar */}
       {toast && (
         <div
+          key={toast.id}
           role="status"
           aria-live="polite"
-          className="fixed bottom-4 left-1/2 -translate-x-1/2 z-40 pointer-events-none"
+          className="toast-enter fixed bottom-4 left-1/2 z-40 pointer-events-none"
         >
           <div
             className={`glass-panel px-4 py-2 rounded-[2px] border text-xs font-semibold tracking-wider uppercase shadow-2xl ${toastBorder}`}
