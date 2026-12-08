@@ -43,3 +43,4 @@ node_modules
 
 # React Vite build output for Electron Launcher
 Launcher-AntiCheat/Launcher/ui/dist-ui/
+Launcher-AntiCheat/Launcher/ui/dist/

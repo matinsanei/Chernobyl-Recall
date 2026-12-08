@@ -2,6 +2,11 @@ name: Build & Release Launcher
 
 on:
   push:
+    branches:
+      - main
+    paths:
+      - "Launcher-AntiCheat/Launcher/ui/**"
+      - ".github/workflows/launcher-release.yml"
     tags:
       - "launcher-v*"
       - "v*"
@@ -64,7 +69,7 @@ jobs:
   release:
     name: Publish GitHub Release
     needs: build
-    if: startsWith(github.ref, 'refs/tags/')
+    if: startsWith(github.ref, 'refs/tags/') || github.ref == 'refs/heads/main' || github.event_name == 'workflow_dispatch'
     permissions:
       contents: write
     runs-on: ubuntu-latest
@@ -76,9 +81,26 @@ jobs:
           path: release-artifacts
           merge-multiple: true
 
-      - name: Attach installers to GitHub Release
+      - name: Publish tagged GitHub Release
+        if: startsWith(github.ref, 'refs/tags/')
         uses: softprops/action-gh-release@v2
         with:
+          files: |
+            release-artifacts/*.AppImage
+            release-artifacts/*.deb
+            release-artifacts/*.exe
+            release-artifacts/*.blockmap
+            release-artifacts/latest*.yml
+          generate_release_notes: true
+
+      - name: Publish rolling latest GitHub Release
+        if: "!startsWith(github.ref, 'refs/tags/')"
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: launcher-latest
+          name: "Chernobyl: Recall Launcher (Latest)"
+          prerelease: true
+          make_latest: "true"
           files: |
             release-artifacts/*.AppImage
             release-artifacts/*.deb

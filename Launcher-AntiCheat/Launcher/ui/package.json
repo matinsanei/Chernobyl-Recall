@@ -2,6 +2,7 @@
   "name": "chernobyl-recall-launcher",
   "version": "0.1.0",
   "description": "Chernobyl: Recall Game Launcher",
+  "homepage": "https://github.com/matinsanei/Chernobyl-Recall",
   "main": "main.js",
   "scripts": {
     "dev:ui": "vite",
@@ -27,33 +28,51 @@
   "build": {
     "appId": "com.chernobylrecall.launcher",
     "productName": "Chernobyl: Recall Launcher",
+    "artifactName": "Chernobyl-Recall-Launcher-${version}-${os}-${arch}.${ext}",
     "directories": {
       "output": "dist"
     },
     "files": [
       "main.js",
       "preload.js",
-      "main.html",
-      "splash.html",
-      "about.html",
       "assets/**/*",
       "dist-ui/**/*"
     ],
     "win": {
       "target": [
-        "nsis",
-        "portable"
+        {
+          "target": "nsis",
+          "arch": [
+            "x64"
+          ]
+        }
       ],
       "icon": "assets/icon.png"
     },
     "linux": {
       "target": [
-        "AppImage",
-        "deb"
+        {
+          "target": "AppImage",
+          "arch": [
+            "x64"
+          ]
+        },
+        {
+          "target": "deb",
+          "arch": [
+            "x64"
+          ]
+        }
       ],
       "icon": "assets/icon.png",
       "category": "Game",
-      "maintainer": "Chernobyl: Recall Team <maintainers@chernobyl-recall.local>"
+      "maintainer": "Chernobyl: Recall Team <maintainers@chernobyl-recall.local>",
+      "desktop": {
+        "Name": "Chernobyl: Recall Launcher",
+        "Comment": "Chernobyl: Recall Tactical Launcher & Anti-Cheat Client",
+        "Categories": "Game;",
+        "StartupWMClass": "chernobyl-recall-launcher"
+      }
     },
     "mac": {
       "target": "dmg",
@@ -61,9 +80,11 @@
     },
     "nsis": {
       "oneClick": false,
+      "perMachine": false,
       "allowToChangeInstallationDirectory": true,
       "createDesktopShortcut": true,
-      "createStartMenuShortcut": true
+      "createStartMenuShortcut": true,
+      "shortcutName": "Chernobyl Recall Launcher"
     }
   },
   "dependencies": {
