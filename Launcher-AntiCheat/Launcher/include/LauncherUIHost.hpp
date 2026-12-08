@@ -15,7 +15,7 @@
 #include <string_view>
 #include <vector>
 
-namespace chornobyl::launcher {
+namespace chernobyl::launcher {
 
 struct LauncherHostConfig {
     std::filesystem::path mockGameDir{};
@@ -86,4 +86,4 @@ private:
 };
 #endif
 
-} // namespace chornobyl::launcher
+} // namespace chernobyl::launcher

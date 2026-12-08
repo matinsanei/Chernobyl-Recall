@@ -9,8 +9,8 @@
 #include <limits>
 #include <span>
 
-using namespace chornobyl::net;
-using namespace chornobyl::master;
+using namespace chernobyl::net;
+using namespace chernobyl::master;
 
 // ---------------------------------------------------------------------------
 // Task 1: Exhaustive Compile-Time Layout & Alignment Audit
@@ -128,7 +128,7 @@ int main() {
         if (const auto mh = parseMasterHeader(fuzzSpan)) {
             (void)parseMasterPayload<ClientMatchmakeReqPacket>(fuzzSpan, *mh);
         }
-        chornobyl::test::reportPass();
+        chernobyl::test::reportPass();
     }
 
     CH_TEST_SUMMARY("TestSharedPackets");

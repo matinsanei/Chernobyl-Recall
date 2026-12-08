@@ -11,7 +11,7 @@
 #include "Driver.h"
 #endif
 
-namespace chornobyl::launcher {
+namespace chernobyl::launcher {
 
 namespace {
 
@@ -54,7 +54,7 @@ security::SessionIpcToken GameLauncherBridge::createSessionToken(
 
 #ifdef _WIN32
     HANDLE hDriver = CreateFileW(
-        CHORNOBYL_AC_USER_PATH, GENERIC_READ | GENERIC_WRITE, 0, nullptr,
+        CHERNOBYL_AC_USER_PATH, GENERIC_READ | GENERIC_WRITE, 0, nullptr,
         OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, nullptr
     );
     if (hDriver != INVALID_HANDLE_VALUE) {
@@ -111,8 +111,8 @@ LaunchResult GameLauncherBridge::launchGame(const LaunchRequest& req) noexcept {
         const security::SessionIpcToken token = createSessionToken(req.serverIp, req.serverPort, res.kernelAcActive);
         res.tokenHex = encodeTokenHex(token);
         res.commandLineArgs =
-            "-chornobyl_token=" + res.tokenHex +
-            " -chornobyl_server=" + req.serverIp + ":" + std::to_string(req.serverPort);
+            "-chernobyl_token=" + res.tokenHex +
+            " -chernobyl_server=" + req.serverIp + ":" + std::to_string(req.serverPort);
 
         if (req.dryRunNoSpawn) {
             res.success = true;
@@ -159,4 +159,4 @@ LaunchResult GameLauncherBridge::launchGame(const LaunchRequest& req) noexcept {
     return res;
 }
 
-} // namespace chornobyl::launcher
+} // namespace chernobyl::launcher

@@ -10,9 +10,9 @@
 #include <cstring>
 #include <random>
 
-namespace chornobyl::server {
+namespace chernobyl::server {
 
-using namespace chornobyl::collision; // Allow bare collision:: names (Vec3f, etc.)
+using namespace chernobyl::collision; // Allow bare collision:: names (Vec3f, etc.)
 
 namespace {
 
@@ -164,13 +164,13 @@ bool ServerCore::initialize() {
     spatialWorld_.generateTestArena();
 
     // Initialize server-side authentication key from environment (or CSPRNG/dev fallback; never in /Shared)
-    if (const char* envKey = std::getenv("CHORNOBYL_SERVER_KEY")) {
+    if (const char* envKey = std::getenv("CHERNOBYL_SERVER_KEY")) {
         const std::size_t len = std::min<std::size_t>(std::strlen(envKey), serverAuthKey_.size());
         std::memcpy(serverAuthKey_.data(), envKey, len);
     } else if (config_.allowDevLoopback) {
         // Ephemeral dev-loopback key shared only across local test harness processes.
         // It is public knowledge, so it is only honoured for genuine loopback peers.
-        constexpr const char kDevKey[] = "Chornobyl_Local_Dev_Loopback_Key";
+        constexpr const char kDevKey[] = "Chernobyl_Local_Dev_Loopback_Key";
         std::memcpy(serverAuthKey_.data(), kDevKey, sizeof(kDevKey) - 1);
         usingDevKey_ = true;
     } else {
@@ -516,7 +516,7 @@ void ServerCore::handleHello(
     }
 
     // The dev key is public source knowledge. Never let a remote peer authenticate
-    // against it: production nodes must set CHORNOBYL_SERVER_KEY.
+    // against it: production nodes must set CHERNOBYL_SERVER_KEY.
     if (usingDevKey_ && !isLoopbackPeer(peer)) {
         net::S2C_HandshakeAckPacket ack{};
         ack.status = net::HandshakeStatus::RejectedAntiCheat;
@@ -1571,7 +1571,7 @@ void ServerCore::sendMasterRegistration() noexcept {
     req.currentPlayers = activePlayers_;
     req.matchState     = matchState_;
     req.avgTickMs      = avgTickTimeMs_;
-    std::snprintf(req.serverName.data(), req.serverName.size(), "Chornobyl_%u", config_.port);
+    std::snprintf(req.serverName.data(), req.serverName.size(), "Chernobyl_%u", config_.port);
     req.timestampUtcMs = currentUtcMs();
     static std::random_device registrationRng;
     req.registrationNonce =
@@ -1670,4 +1670,4 @@ void ServerCore::tickMasterClient(float dtSec) noexcept {
     }
 }
 
-} // namespace chornobyl::server
+} // namespace chernobyl::server

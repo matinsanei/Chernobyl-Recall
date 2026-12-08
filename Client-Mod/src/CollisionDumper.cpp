@@ -4,7 +4,7 @@
 // CollisionDumper.cpp — UE4SS Client-Mod utility
 // Triggered via UE4SS console: /dump_col <radius_in_meters>
 // Iterates loaded UStaticMeshComponent + ALandscape AABBs around the local player
-// and exports a simplified .chcol binary to %LOCALAPPDATA%\ChornobylRecall\arena.chcol.
+// and exports a simplified .chcol binary to %LOCALAPPDATA%\ChernobylRecall\arena.chcol.
 //
 // All game-specific property names are tagged:
 //   // TODO: [VERIFY_DUMPER7_PROPERTY_NAME]
@@ -27,7 +27,7 @@
 #include <cstring>
 #include <vector>
 
-namespace chornobyl::client {
+namespace chernobyl::client {
 
 using namespace collision;
 
@@ -167,11 +167,11 @@ private:
         wchar_t appDataPath[MAX_PATH]{};
         SHGetFolderPathW(nullptr, CSIDL_LOCAL_APPDATA, nullptr, 0, appDataPath);
         wchar_t dirPath[MAX_PATH]{};
-        std::swprintf(dirPath, MAX_PATH, L"%s\\ChornobylRecall", appDataPath);
+        std::swprintf(dirPath, MAX_PATH, L"%s\\ChernobylRecall", appDataPath);
         CreateDirectoryW(dirPath, nullptr); // create parent directory first
 
         wchar_t outPath[MAX_PATH]{};
-        std::swprintf(outPath, MAX_PATH, L"%s\\ChornobylRecall\\arena.chcol", appDataPath);
+        std::swprintf(outPath, MAX_PATH, L"%s\\ChernobylRecall\\arena.chcol", appDataPath);
 
         ChColFileHeader header{};
         header.vertexCount   = static_cast<uint32_t>(vertices_.size());
@@ -200,4 +200,4 @@ private:
     }
 };
 
-} // namespace chornobyl::client
+} // namespace chernobyl::client

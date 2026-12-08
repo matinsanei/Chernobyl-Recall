@@ -4,7 +4,7 @@
 #include <atomic>
 #include <cstddef>
 
-namespace chornobyl::client {
+namespace chernobyl::client {
 
 #if defined(_MSC_VER)
 // The head/tail cache-line separation is intentional (false-sharing avoidance);
@@ -56,4 +56,4 @@ private:
 #pragma warning(pop)
 #endif
 
-} // namespace chornobyl::client
+} // namespace chernobyl::client

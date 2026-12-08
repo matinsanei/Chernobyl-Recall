@@ -1,33 +1,46 @@
 const { contextBridge, ipcRenderer } = require('electron');
 
+const ALLOWED_WINDOW_ACTIONS = new Set(['minimize', 'maximize', 'close']);
+
+function sendWindowControl(action) {
+  if (typeof action === 'string' && ALLOWED_WINDOW_ACTIONS.has(action)) {
+    ipcRenderer.send('window-control', action);
+  }
+}
+
 // Expose protected methods that allow the renderer process to use
 // the ipcRenderer without exposing the entire object
 contextBridge.exposeInMainWorld('electronAPI', {
   // Window control
-  windowControl: (action) => ipcRenderer.send('window-control', action),
-  
+  windowControl: (action) => sendWindowControl(action),
+
   // Game launch
   launchGame: (gameData) => ipcRenderer.send('launch-game', gameData),
-  onGameLaunchStatus: (callback) => ipcRenderer.on('game-launch-status', (event, data) => callback(data)),
-  
+  onGameLaunchStatus: (callback) => {
+    if (typeof callback !== 'function') return () => {};
+    const listener = (event, data) => callback(data);
+    ipcRenderer.on('game-launch-status', listener);
+    return () => ipcRenderer.removeListener('game-launch-status', listener);
+  },
+
   // Settings
   loadSettings: () => ipcRenderer.invoke('load-settings'),
   saveSettings: (settings) => ipcRenderer.invoke('save-settings', settings),
-  
+
   // Game directory verification
   verifyGameDirectory: (directory) => ipcRenderer.invoke('verify-game-directory', directory),
-  
+
   // Provide window controls to UI
   window: {
-    minimize: () => ipcRenderer.send('window-control', 'minimize'),
-    maximize: () => ipcRenderer.send('window-control', 'maximize'),
-    close: () => ipcRenderer.send('window-control', 'close')
+    minimize: () => sendWindowControl('minimize'),
+    maximize: () => sendWindowControl('maximize'),
+    close: () => sendWindowControl('close')
   }
 });
 
 // Expose a safe bridge for the UI
 contextBridge.exposeInMainWorld('electronWindow', {
-  control: (action) => ipcRenderer.send('window-control', action)
+  control: (action) => sendWindowControl(action)
 });
 
 // For WebView compatibility
@@ -35,10 +48,10 @@ contextBridge.exposeInMainWorld('chrome', {
   webview: {
     postMessage: (message) => {
       try {
-        const data = JSON.parse(message);
-        if (data.command && data.command.startsWith('window_')) {
+        const data = typeof message === 'string' ? JSON.parse(message) : message;
+        if (data && typeof data.command === 'string' && data.command.startsWith('window_')) {
           const action = data.command.replace('window_', '');
-          ipcRenderer.send('window-control', action);
+          sendWindowControl(action);
         }
       } catch (error) {
         console.warn('Failed to parse webview message:', error);

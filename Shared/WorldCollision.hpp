@@ -1,7 +1,7 @@
 #pragma once
 
 // /Shared/WorldCollision.hpp
-// Zero-allocation, memory-mappable .chcol (Chornobyl Collision Map) binary format.
+// Zero-allocation, memory-mappable .chcol (Chernobyl Collision Map) binary format.
 // This header is shared by /Dedicated-Server and /Client-Mod/CollisionDumper.
 // No platform headers, no heap allocations, no UE or ENet includes.
 
@@ -12,7 +12,7 @@
 #include <span>
 #include <type_traits>
 
-namespace chornobyl::collision {
+namespace chernobyl::collision {
 
 // ---------------------------------------------------------------------------
 // File identity & limits
@@ -314,4 +314,4 @@ enum class ChColValidationStatus : uint8_t {
     return totalSize;
 }
 
-} // namespace chornobyl::collision
+} // namespace chernobyl::collision

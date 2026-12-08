@@ -3,7 +3,7 @@
 #include <algorithm>
 #include <cmath>
 
-namespace chornobyl::server {
+namespace chernobyl::server {
 
 void LagCompensator::recordSnapshot(
     uint64_t timestampMs,
@@ -199,4 +199,4 @@ bool LagCompensator::rayIntersectsCapsule(
     return false;
 }
 
-} // namespace chornobyl::server
+} // namespace chernobyl::server

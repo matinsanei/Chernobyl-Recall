@@ -6,7 +6,7 @@
 #include <cstring>
 #include <limits>
 
-namespace chornobyl::server {
+namespace chernobyl::server {
 
 using namespace collision;
 
@@ -432,4 +432,4 @@ bool SpatialWorld::validateShotLineOfSight(
     return weaponPen >= resistance;
 }
 
-} // namespace chornobyl::server
+} // namespace chernobyl::server

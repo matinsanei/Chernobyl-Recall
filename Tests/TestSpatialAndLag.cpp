@@ -7,9 +7,9 @@
 #include <cmath>
 #include <memory>
 
-using namespace chornobyl::server;
-using namespace chornobyl::collision;
-using namespace chornobyl::net;
+using namespace chernobyl::server;
+using namespace chernobyl::collision;
+using namespace chernobyl::net;
 
 int main() {
     // -----------------------------------------------------------------------
@@ -55,8 +55,8 @@ int main() {
         uint32_t hits = 0;
         for (uint32_t i = 0; i < kRays; ++i) {
             const float ang = static_cast<float>(i) * 0.0174532925f;
-            const chornobyl::collision::Vec3f orig{-20000.0f + static_cast<float>((i % 100) * 400), 0.0f, 200.0f};
-            const chornobyl::collision::Vec3f dir{std::cos(ang), std::sin(ang), -0.02f};
+            const chernobyl::collision::Vec3f orig{-20000.0f + static_cast<float>((i % 100) * 400), 0.0f, 200.0f};
+            const chernobyl::collision::Vec3f dir{std::cos(ang), std::sin(ang), -0.02f};
             if (world.raycastWorld(orig, dir, 50000.0f).has_value()) {
                 ++hits;
             }
@@ -91,7 +91,7 @@ int main() {
             lag.recordSnapshot(t, snap);
         }
 
-        chornobyl::net::Vec3f pos{};
+        chernobyl::net::Vec3f pos{};
         float h = 0.0f;
 
         // 0ms RTT (t=1500 -> X=1000, sliding 85cm)
@@ -109,7 +109,7 @@ int main() {
         CH_EXPECT_NEAR(h, kCrouchingCapsuleHeightCm, 1.0);
 
         // >250ms abuse attempt (client claims t=1050 at serverNow=1500 -> clamped to 1250ms!)
-        chornobyl::net::Vec3f clampedPos{};
+        chernobyl::net::Vec3f clampedPos{};
         float clampedH = 0.0f;
         CH_EXPECT_TRUE(lag.getRewoundPlayerPose(2, 1500, 1050, clampedPos, clampedH));
         CH_EXPECT_NEAR(clampedPos.x, pos.x, 1.0);

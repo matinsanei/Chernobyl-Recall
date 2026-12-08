@@ -10,8 +10,8 @@
 #include <memory>
 #include <thread>
 
-using namespace chornobyl::server;
-using namespace chornobyl::net;
+using namespace chernobyl::server;
+using namespace chernobyl::net;
 
 namespace {
 
@@ -25,7 +25,7 @@ namespace {
 
 [[nodiscard]] std::array<uint8_t, 32> devAuthKey() noexcept {
     std::array<uint8_t, 32> key{};
-    constexpr const char kDevKey[] = "Chornobyl_Local_Dev_Loopback_Key";
+    constexpr const char kDevKey[] = "Chernobyl_Local_Dev_Loopback_Key";
     std::memcpy(key.data(), kDevKey, sizeof(kDevKey) - 1);
     return key;
 }

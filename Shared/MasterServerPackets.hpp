@@ -17,7 +17,7 @@
 #include <span>
 #include <type_traits>
 
-namespace chornobyl::master {
+namespace chernobyl::master {
 
 inline constexpr uint16_t kMasterProtocolMagic   = 0x4D53; // 'MS'
 inline constexpr uint16_t kMasterProtocolVersion = 3;
@@ -247,7 +247,7 @@ template <typename TPayload>
         message[44 + i] = static_cast<uint8_t>((registrationNonce >> (i * 8)) & 0xFFU);
         message[52 + i] = static_cast<uint8_t>((timestampUtcMs >> (i * 8)) & 0xFFU);
     }
-    return chornobyl::crypto::hmacSha256(authKey, message);
+    return chernobyl::crypto::hmacSha256(authKey, message);
 }
 
-} // namespace chornobyl::master
+} // namespace chernobyl::master

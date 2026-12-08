@@ -3,7 +3,7 @@
 #include <algorithm>
 #include <cmath>
 
-namespace chornobyl::client {
+namespace chernobyl::client {
 
 void SnapshotInterpolator::reset() noexcept {
     head_  = 0;
@@ -118,4 +118,4 @@ bool SnapshotInterpolator::sampleInterpolated(
     return true;
 }
 
-} // namespace chornobyl::client
+} // namespace chernobyl::client

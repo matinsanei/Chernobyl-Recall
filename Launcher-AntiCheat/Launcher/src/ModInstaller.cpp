@@ -5,7 +5,7 @@
 #include <fstream>
 #include <span>
 
-namespace chornobyl::launcher {
+namespace chernobyl::launcher {
 
 namespace {
 
@@ -56,7 +56,7 @@ namespace {
 } // namespace
 
 std::array<uint8_t, 32> ModInstaller::sha256Bytes(const std::vector<uint8_t>& data) noexcept {
-    return chornobyl::crypto::sha256(std::span<const uint8_t>(data.data(), data.size()));
+    return chernobyl::crypto::sha256(std::span<const uint8_t>(data.data(), data.size()));
 }
 
 bool ModInstaller::sha256File(
@@ -85,12 +85,12 @@ std::vector<ModManifestEntry> ModInstaller::buildDefaultManifest(
         const char* targetRel;
     };
     static constexpr TargetSpec kSpecs[] = {
-        {"ChornobylRecall.dll",  "Stalker2/Binaries/Win64/Mods/ChornobylRecall/dlls/main.dll"},
+        {"ChernobylRecall.dll",  "Stalker2/Binaries/Win64/Mods/ChernobylRecall/dlls/main.dll"},
         {"UE4SS-Settings.ini",   "Stalker2/Binaries/Win64/UE4SS-Settings.ini"},
         {"Engine.ini",           "Stalker2/Saved/Config/Windows/Engine.ini"},
-        {"Pripyat.chcol",        "Stalker2/Content/ChornobylRecall/Maps/Pripyat.chcol"},
-        {"DugaRadar.chcol",      "Stalker2/Content/ChornobylRecall/Maps/DugaRadar.chcol"},
-        {"RedForest.chcol",      "Stalker2/Content/ChornobylRecall/Maps/RedForest.chcol"},
+        {"Pripyat.chcol",        "Stalker2/Content/ChernobylRecall/Maps/Pripyat.chcol"},
+        {"DugaRadar.chcol",      "Stalker2/Content/ChernobylRecall/Maps/DugaRadar.chcol"},
+        {"RedForest.chcol",      "Stalker2/Content/ChernobylRecall/Maps/RedForest.chcol"},
     };
 
     std::vector<ModManifestEntry> manifest;
@@ -103,7 +103,7 @@ std::vector<ModManifestEntry> ModInstaller::buildDefaultManifest(
         const std::filesystem::path src = stagingSourceDir / spec.sourceRel;
         entry.payloadBytes = readFileBytes(src);
         if (entry.payloadBytes.empty() && synthesizeMissing) {
-            const std::string tag = std::string("CHORNOBYL_STUB_") + spec.sourceRel;
+            const std::string tag = std::string("CHERNOBYL_STUB_") + spec.sourceRel;
             entry.payloadBytes.assign(tag.begin(), tag.end());
         }
         entry.expectedSha256 = sha256Bytes(entry.payloadBytes);
@@ -154,4 +154,4 @@ InstallReport ModInstaller::verifyAndRepair(
     return report;
 }
 
-} // namespace chornobyl::launcher
+} // namespace chernobyl::launcher

@@ -29,6 +29,6 @@
   document.getElementById('btn-download-exe').addEventListener('click', (e) => {
     e.preventDefault();
     const el = document.getElementById('live-nodes');
-    el.textContent = 'PREPARING ChornobylLauncher-win64.exe (3.2 MB)...';
+    el.textContent = 'PREPARING ChernobylLauncher-win64.exe (3.2 MB)...';
   });
 })();

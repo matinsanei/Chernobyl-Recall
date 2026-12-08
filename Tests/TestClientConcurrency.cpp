@@ -5,8 +5,8 @@
 #include <cstdint>
 #include <thread>
 
-using namespace chornobyl::client;
-using namespace chornobyl::net;
+using namespace chernobyl::client;
+using namespace chernobyl::net;
 
 int main() {
     // -----------------------------------------------------------------------

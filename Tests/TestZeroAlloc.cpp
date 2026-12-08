@@ -63,8 +63,8 @@ CH_NOINLINE void operator delete[](void* ptr, std::size_t) noexcept {
 }
 
 int main() {
-    using namespace chornobyl::server;
-    using namespace chornobyl::net;
+    using namespace chernobyl::server;
+    using namespace chernobyl::net;
 
     // 1. Construct heavyweight objects OUTSIDE the allocation trap (startup phase)
     ServerConfig cfg{};

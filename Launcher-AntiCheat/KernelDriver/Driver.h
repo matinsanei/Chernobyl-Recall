@@ -7,14 +7,14 @@
 #include <winioctl.h>
 #endif
 
-#define CHORNOBYL_AC_DEVICE_NAME   L"\\Device\\ChornobylAC"
-#define CHORNOBYL_AC_SYMLINK_NAME  L"\\DosDevices\\ChornobylAC"
-#define CHORNOBYL_AC_USER_PATH     L"\\\\.\\ChornobylAC"
-#define CHORNOBYL_AC_ALTITUDE      L"321450"
-#define CHORNOBYL_POOL_TAG         'CARC'
+#define CHERNOBYL_AC_DEVICE_NAME   L"\\Device\\ChernobylAC"
+#define CHERNOBYL_AC_SYMLINK_NAME  L"\\DosDevices\\ChernobylAC"
+#define CHERNOBYL_AC_USER_PATH     L"\\\\.\\ChernobylAC"
+#define CHERNOBYL_AC_ALTITUDE      L"321450"
+#define CHERNOBYL_POOL_TAG         'CARC'
 
-#ifndef CHORNOBYL_BUILD_SALT
-#define CHORNOBYL_BUILD_SALT 0x43525F4445565F31ULL
+#ifndef CHERNOBYL_BUILD_SALT
+#define CHERNOBYL_BUILD_SALT 0x43525F4445565F31ULL
 #endif
 
 // IOCTL definitions (METHOD_BUFFERED)

@@ -7,7 +7,7 @@
 #include <Windows.h>
 #endif
 
-namespace chornobyl::launcher {
+namespace chernobyl::launcher {
 
 namespace {
 
@@ -105,7 +105,7 @@ GameInstallInfo GameLocator::locate(const std::filesystem::path& mockGameDir) no
                 std::ostringstream ss;
                 ss << ifs.rdbuf();
                 for (const auto& lib : parseSteamLibraryFoldersVdf(ss.str())) {
-                    const std::filesystem::path candidate = lib / "steamapps" / "common" / "S.T.A.L.K.E.R. 2 Heart of Chornobyl";
+                    const std::filesystem::path candidate = lib / "steamapps" / "common" / "S.T.A.L.K.E.R. 2 Heart of Chernobyl";
                     const auto exe = findExecutableInRoot(candidate);
                     if (!exe.empty()) {
                         return GameInstallInfo{true, GameStore::Steam, candidate, exe};
@@ -116,8 +116,8 @@ GameInstallInfo GameLocator::locate(const std::filesystem::path& mockGameDir) no
 
         // 2. Xbox Game Pass default roots
         const char* xboxCandidates[] = {
-            "C:\\XboxGames\\S.T.A.L.K.E.R. 2- Heart of Chornobyl\\Content",
-            "D:\\XboxGames\\S.T.A.L.K.E.R. 2- Heart of Chornobyl\\Content",
+            "C:\\XboxGames\\S.T.A.L.K.E.R. 2- Heart of Chernobyl\\Content",
+            "D:\\XboxGames\\S.T.A.L.K.E.R. 2- Heart of Chernobyl\\Content",
         };
         for (const char* dir : xboxCandidates) {
             const auto exe = findExecutableInRoot(dir);
@@ -143,4 +143,4 @@ GameInstallInfo GameLocator::locate(const std::filesystem::path& mockGameDir) no
     return GameInstallInfo{};
 }
 
-} // namespace chornobyl::launcher
+} // namespace chernobyl::launcher

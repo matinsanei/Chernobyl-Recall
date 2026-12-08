@@ -15,7 +15,7 @@ struct _ENetPeer;
 using ENetHost = _ENetHost;
 using ENetPeer = _ENetPeer;
 
-namespace chornobyl::server {
+namespace chernobyl::server {
 
 /// Server configuration parameters initialized once at startup.
 struct ServerConfig {
@@ -266,4 +266,4 @@ private:
     bool      masterRegistered_       = false;
 };
 
-} // namespace chornobyl::server
+} // namespace chernobyl::server

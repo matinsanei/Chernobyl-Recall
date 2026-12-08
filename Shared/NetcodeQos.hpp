@@ -19,7 +19,7 @@
 #include <cstddef>
 #include <cstdint>
 
-namespace chornobyl::net {
+namespace chernobyl::net {
 
 // -----------------------------------------------------------------------------
 // Snapshot batching & interest-management defaults
@@ -293,4 +293,4 @@ private:
     std::array<float, kSnapshotBatchMaxEntries>    priority_{};
 };
 
-} // namespace chornobyl::net
+} // namespace chernobyl::net

@@ -12,7 +12,7 @@
 #include <cstddef>
 #include <cstdint>
 
-namespace chornobyl::client {
+namespace chernobyl::client {
 
 inline constexpr uint64_t    kInterpolationDelayMs    = 50ULL;
 inline constexpr uint32_t    kMinInterpolationDelayMs = 33;
@@ -63,4 +63,4 @@ private:
     uint32_t    interpolationDelayMs_ = static_cast<uint32_t>(kInterpolationDelayMs);
 };
 
-} // namespace chornobyl::client
+} // namespace chernobyl::client

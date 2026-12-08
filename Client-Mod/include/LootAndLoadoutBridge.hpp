@@ -11,7 +11,7 @@ namespace RC::Unreal {
 class UObject;
 }
 
-namespace chornobyl::client {
+namespace chernobyl::client {
 
 struct ClientLootSlot {
     net::WorldLootItem  data{};
@@ -45,4 +45,4 @@ private:
     uint8_t            localRadiation_ = 0;
 };
 
-} // namespace chornobyl::client
+} // namespace chernobyl::client

@@ -7,7 +7,7 @@
 #include <cstring>
 #include <thread>
 
-namespace chornobyl::master {
+namespace chernobyl::master {
 
 namespace {
 
@@ -54,15 +54,15 @@ bool MasterServerCore::initialize(uint16_t listenPort) noexcept {
         return false;
     }
 
-    if (const char* envKey = std::getenv("CHORNOBYL_SERVER_KEY")) {
+    if (const char* envKey = std::getenv("CHERNOBYL_SERVER_KEY")) {
         const std::size_t len = std::min<std::size_t>(std::strlen(envKey), masterAuthKey_.size());
         std::memcpy(masterAuthKey_.data(), envKey, len);
     } else {
-        constexpr const char kDevKey[] = "Chornobyl_Local_Dev_Loopback_Key";
+        constexpr const char kDevKey[] = "Chernobyl_Local_Dev_Loopback_Key";
         std::memcpy(masterAuthKey_.data(), kDevKey, sizeof(kDevKey) - 1);
         usingDevKey_ = true;
         std::fprintf(stderr,
-                     "[MasterServer] WARNING: CHORNOBYL_SERVER_KEY unset; dev key accepted from loopback only.\n");
+                     "[MasterServer] WARNING: CHERNOBYL_SERVER_KEY unset; dev key accepted from loopback only.\n");
     }
 
     running_.store(true, std::memory_order_relaxed);
@@ -190,7 +190,7 @@ void MasterServerCore::handleServerRegister(
             req->serverName, req->gamePort, req->zone,
             req->maxPlayers, req->currentPlayers, req->matchState, req->avgTickMs,
             req->registrationNonce, req->timestampUtcMs, masterAuthKey_);
-        if (!chornobyl::crypto::constantTimeEqual(req->authDigest, expectedProof)) {
+        if (!chernobyl::crypto::constantTimeEqual(req->authDigest, expectedProof)) {
             std::fprintf(stderr, "[MasterServer] Registration from %.32s rejected: bad HMAC proof.\n",
                          req->serverName.data());
         } else if (req->registrationNonce == 0 ||
@@ -528,4 +528,4 @@ void MasterServerCore::pruneDeadServers(uint64_t nowUtcMs) noexcept {    for (au
     }
 }
 
-} // namespace chornobyl::master
+} // namespace chernobyl::master

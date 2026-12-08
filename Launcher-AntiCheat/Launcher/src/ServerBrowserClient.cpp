@@ -8,7 +8,7 @@
 #include <cstdio>
 #include <cstring>
 
-namespace chornobyl::launcher {
+namespace chernobyl::launcher {
 
 namespace {
 
@@ -100,7 +100,7 @@ std::vector<ServerBrowserEntry> ServerBrowserClient::queryServers(
         const uint64_t ts    = nowUtcMs();
         const uint64_t nonce = 0x42424242ULL;
         std::array<uint8_t, 32> devKey{};
-        constexpr const char kDevKey[] = "Chornobyl_Local_Dev_Loopback_Key";
+        constexpr const char kDevKey[] = "Chernobyl_Local_Dev_Loopback_Key";
         std::memcpy(devKey.data(), kDevKey, sizeof(kDevKey) - 1);
 
         master::ClientMatchmakeReqPacket req{};
@@ -162,4 +162,4 @@ std::vector<ServerBrowserEntry> ServerBrowserClient::queryServers(
     }
 }
 
-} // namespace chornobyl::launcher
+} // namespace chernobyl::launcher

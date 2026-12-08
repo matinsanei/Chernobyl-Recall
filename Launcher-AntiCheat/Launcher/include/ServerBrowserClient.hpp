@@ -9,7 +9,7 @@
 #include <string>
 #include <vector>
 
-namespace chornobyl::launcher {
+namespace chernobyl::launcher {
 
 struct ServerBrowserEntry {
     std::string          name{};
@@ -41,4 +41,4 @@ public:
     [[nodiscard]] static const char* zoneName(master::MapCropZone z) noexcept;
 };
 
-} // namespace chornobyl::launcher
+} // namespace chernobyl::launcher

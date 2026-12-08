@@ -1,54 +1,98 @@
 {
-  "name": "chornobyl-recall-launcher",
+  "name": "chernobyl-recall-launcher",
   "version": "0.1.0",
-  "description": "Chornobyl: Recall Game Launcher",
+  "description": "Chernobyl: Recall Game Launcher",
+  "homepage": "https://github.com/matinsanei/Chernobyl-Recall",
   "main": "main.js",
   "scripts": {
-    "start": "electron .",
+    "dev:ui": "vite",
+    "build:ui": "vite build",
+    "start": "npm run build:ui && electron .",
     "dev": "NODE_ENV=development electron .",
-    "build": "electron-builder",
-    "build:win": "electron-builder --win",
-    "build:linux": "electron-builder --linux",
-    "build:mac": "electron-builder --mac"
+    "build": "npm run build:ui && electron-builder",
+    "build:win": "npm run build:ui && electron-builder --win",
+    "build:linux": "npm run build:ui && electron-builder --linux",
+    "build:mac": "npm run build:ui && electron-builder --mac"
   },
-  "author": "Chornobyl: Recall Team",
+  "author": "Chernobyl: Recall Team",
   "license": "GPL-3.0",
   "devDependencies": {
+    "@vitejs/plugin-react": "^6.3.1",
+    "autoprefixer": "^10.7.1",
     "electron": "^28.0.0",
-    "electron-builder": "^24.6.4"
+    "electron-builder": "^24.6.4",
+    "postcss": "^8.5.34",
+    "tailwindcss": "^3.4.19",
+    "vite": "^8.4.1"
   },
   "build": {
-    "appId": "com.chornobylrecall.launcher",
-    "productName": "Chornobyl: Recall Launcher",
+    "appId": "com.chernobylrecall.launcher",
+    "productName": "Chernobyl: Recall Launcher",
+    "artifactName": "Chernobyl-Recall-Launcher-${version}-${os}-${arch}.${ext}",
     "directories": {
       "output": "dist"
     },
     "files": [
-      "**/*",
-      "!node_modules/**/*",
-      "!dist/**/*",
-      "!*.md",
-      "!test.html",
-      "!*.config.js"
+      "main.js",
+      "preload.js",
+      "assets/**/*",
+      "dist-ui/**/*"
     ],
     "win": {
-      "target": "nsis",
-      "icon": "assets/icon.ico"
+      "target": [
+        {
+          "target": "nsis",
+          "arch": [
+            "x64"
+          ]
+        }
+      ],
+      "icon": "assets/icon.png"
     },
     "linux": {
-      "target": "AppImage",
+      "target": [
+        {
+          "target": "AppImage",
+          "arch": [
+            "x64"
+          ]
+        },
+        {
+          "target": "deb",
+          "arch": [
+            "x64"
+          ]
+        }
+      ],
       "icon": "assets/icon.png",
-      "category": "Game"
+      "category": "Game",
+      "maintainer": "Chernobyl: Recall Team <maintainers@chernobyl-recall.local>",
+      "desktop": {
+        "Name": "Chernobyl: Recall Launcher",
+        "Comment": "Chernobyl: Recall Tactical Launcher & Anti-Cheat Client",
+        "Categories": "Game;",
+        "StartupWMClass": "chernobyl-recall-launcher"
+      }
     },
     "mac": {
       "target": "dmg",
-      "icon": "assets/icon.icns"
+      "icon": "assets/icon.png"
     },
     "nsis": {
       "oneClick": false,
+      "perMachine": false,
       "allowToChangeInstallationDirectory": true,
       "createDesktopShortcut": true,
-      "createStartMenuShortcut": true
+      "createStartMenuShortcut": true,
+      "shortcutName": "Chernobyl Recall Launcher"
     }
+  },
+  "dependencies": {
+    "@carbon/icons-react": "^11.93.0",
+    "@fontsource/poppins": "^5.3.1",
+    "framer-motion": "^15.0.2",
+    "opentype.js": "^2.0.0",
+    "react": "^19.3.1",
+    "react-dom": "^19.3.1"
   }
 }

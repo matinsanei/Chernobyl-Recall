@@ -16,10 +16,10 @@
 #include <span>
 #include <thread>
 
-using namespace chornobyl::net;
-using namespace chornobyl::server;
+using namespace chernobyl::net;
+using namespace chernobyl::server;
 
-namespace net = chornobyl::net;
+namespace net = chernobyl::net;
 
 namespace {
 
@@ -32,11 +32,11 @@ namespace {
 /// Must mirror ServerCore's key derivation so the loopback test authenticates.
 [[nodiscard]] std::array<uint8_t, 32> expectedAuthKey() noexcept {
     std::array<uint8_t, 32> key{};
-    if (const char* env = std::getenv("CHORNOBYL_SERVER_KEY")) {
+    if (const char* env = std::getenv("CHERNOBYL_SERVER_KEY")) {
         const std::size_t len = std::min<std::size_t>(std::strlen(env), key.size());
         std::memcpy(key.data(), env, len);
     } else {
-        constexpr const char kDevKey[] = "Chornobyl_Local_Dev_Loopback_Key";
+        constexpr const char kDevKey[] = "Chernobyl_Local_Dev_Loopback_Key";
         std::memcpy(key.data(), kDevKey, sizeof(kDevKey) - 1);
     }
     return key;

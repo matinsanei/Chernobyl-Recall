@@ -3,7 +3,7 @@
 #include <cstdio>
 #include <cstring>
 
-namespace chornobyl::client {
+namespace chernobyl::client {
 
 void LobbyLoadoutManager::initializeLobbyStaging() noexcept {
 #ifndef USE_LIVE_DUMPER7_SDK
@@ -164,4 +164,4 @@ std::size_t LobbyLoadoutManager::activeSquadCount() const noexcept {
     return count;
 }
 
-} // namespace chornobyl::client
+} // namespace chernobyl::client
