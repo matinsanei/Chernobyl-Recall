@@ -306,17 +306,17 @@ export default function PlayPage({
         <div className="flex-1 flex flex-col justify-between min-h-full py-2 max-w-2xl">
           {/* Top-left minimal briefing header (no heavy box) */}
           <div className="space-y-3">
-            <div className="inline-flex items-center gap-2 px-2.5 py-1 rounded-[2px] bg-[#09090D]/60 backdrop-blur-sm border border-[#7303F7]/50 text-[#C084FC] text-[11px] font-semibold tracking-widest uppercase">
+            <div className="font-rogenz inline-flex items-center gap-2 px-3 py-1 rounded-[2px] bg-[#09090D]/60 backdrop-blur-sm border border-[#7303F7]/50 text-[#C084FC] text-xs tracking-widest uppercase">
               <span className="h-2 w-2 rounded-full bg-[#C084FC] animate-pulse" />
               SEASON 01 // PRIPYAT EXTRACTION
             </div>
-            <h1 className="text-4xl sm:text-5xl font-extrabold tracking-wide text-white uppercase drop-shadow-[0_4px_24px_rgba(0,0,0,0.85)] leading-none">
+            <h1 className="font-rogenz font-normal text-5xl sm:text-6xl tracking-wider text-white uppercase drop-shadow-[0_4px_24px_rgba(0,0,0,0.85)] leading-none">
               CHERNOBYL:{' '}
-              <span className="font-rogenz font-normal text-5xl sm:text-6xl text-[#C084FC] tracking-wider">
+              <span className="text-[#C084FC]">
                 RECALL
               </span>
             </h1>
-            <p className="text-sm text-zinc-200/90 max-w-lg leading-relaxed drop-shadow-[0_2px_10px_rgba(0,0,0,0.9)]">
+            <p className="font-rogenz text-base text-zinc-200/95 max-w-xl leading-relaxed tracking-wide drop-shadow-[0_2px_10px_rgba(0,0,0,0.9)]">
               Drop into Sector 4 Pripyat solo or with a 4-operator squad. Secure anomalous
               artifacts and extract before the Zone closes.
             </p>
