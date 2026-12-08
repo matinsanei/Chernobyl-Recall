@@ -286,21 +286,6 @@
   }
 }
 
-@keyframes sigDraw {
-  to {
-    stroke-dashoffset: 0;
-  }
-}
-
-@keyframes sigFill {
-  from {
-    fill-opacity: 0;
-  }
-  to {
-    fill-opacity: 1;
-  }
-}
-
 .page-enter {
   animation: pageEnter 240ms cubic-bezier(0.16, 1, 0.3, 1) both;
 }

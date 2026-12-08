@@ -1,170 +1,258 @@
-import React, { useEffect, useRef, useState } from 'react';
+import { useEffect, useId, useState } from 'react';
+import { motion } from 'framer-motion';
 import opentype from 'opentype.js';
 
-/**
- * Animated SVG Handwriting Signature Splash (Componentry Signature pattern)
- * Draws "Chernobyl" (starting cleanly with "Che...") using opentype.js + Rogenz font,
- * holds, shifts color to electric blue (#38BDF8), and fades smoothly into the main UI.
- */
-export default function SignatureSplash({
-  text = 'Chernobyl',
-  fontUrl = './assets/fonts/rogenz.otf',
-  fontSize = 86,
-  onComplete,
+export function Signature({
+  text = 'Signature',
+  color = 'currentColor',
+  fontSize = 32,
+  duration = 1.5,
+  delay = 0,
+  className = '',
+  inView = false,
+  once = true,
+  fontUrl,
 }) {
-  const [glyphPaths, setGlyphPaths] = useState([]);
-  const [viewBox, setViewBox] = useState('0 0 640 140');
-  const [phase, setPhase] = useState('drawing'); // 'drawing' | 'blue' | 'exiting'
-  const pathRefs = useRef([]);
-  const [lengths, setLengths] = useState([]);
+  const [paths, setPaths] = useState([]);
+  const [width, setWidth] = useState(300);
+  const height = fontSize * 3; // Give plenty of vertical space
+  const horizontalPadding = fontSize * 0.1;
+  const topMargin = fontSize * 1.5; // Shift down
+  const baseline = topMargin;
+  const maskId = `signature-reveal-${useId().replace(/:/g, '')}`;
 
   useEffect(() => {
     let cancelled = false;
-    opentype.load(fontUrl, (err, font) => {
-      if (cancelled || err || !font) {
-        return;
-      }
-      const scale = fontSize / font.unitsPerEm;
-      let cursorX = 24;
-      const baselineY = fontSize * 1.12;
-      const paths = [];
-      const glyphs = font.stringToGlyphs(text);
 
-      for (let i = 0; i < glyphs.length; i++) {
-        const glyph = glyphs[i];
-        const pathObj = glyph.getPath(cursorX, baselineY, fontSize);
-        const d = pathObj.toPathData(2);
-        if (d) {
-          paths.push({ id: `${i}-${glyph.name || i}`, d, index: i });
+    async function load() {
+      try {
+        let font;
+        const fontPaths = fontUrl
+          ? [fontUrl]
+          : [
+              './assets/fonts/LastoriaBoldRegular.otf',
+              './assets/fonts/rogenz.otf',
+              '/LastoriaBoldRegular.otf',
+              'https://www.componentry.fun/LastoriaBoldRegular.otf',
+            ];
+
+        for (const path of fontPaths) {
+          try {
+            font = await opentype.load(path);
+            if (font) break;
+          } catch {
+            // Try next path
+          }
         }
-        cursorX += (glyph.advanceWidth || 0) * scale;
-        if (i < glyphs.length - 1) {
-          cursorX += font.getKerningValue(glyph, glyphs[i + 1]) * scale;
+
+        if (!font) {
+          throw new Error('Font could not be loaded from any path');
+        }
+
+        let x = horizontalPadding;
+        const newPaths = [];
+
+        for (const char of text) {
+          const glyph = font.charToGlyph(char);
+          const glyphPath = glyph.getPath(x, baseline, fontSize);
+          newPaths.push(glyphPath.toPathData(3));
+
+          const advanceWidth = glyph.advanceWidth ?? font.unitsPerEm;
+          x += advanceWidth * (fontSize / font.unitsPerEm);
+        }
+
+        if (!cancelled) {
+          setPaths(newPaths);
+          setWidth(x + horizontalPadding);
+        }
+      } catch (error) {
+        console.error('Signature component font load error:', error);
+        if (!cancelled) {
+          setPaths([]);
+          setWidth(text.length * fontSize * 0.6);
         }
       }
+    }
 
-      const width = Math.max(360, Math.ceil(cursorX + 24));
-      const height = Math.ceil(fontSize * 1.48);
-      setViewBox(`0 0 ${width} ${height}`);
-      setGlyphPaths(paths);
-    });
+    load();
     return () => {
       cancelled = true;
     };
-  }, [text, fontUrl, fontSize]);
+  }, [text, fontSize, baseline, horizontalPadding, fontUrl]);
+
+  const variants = {
+    hidden: { pathLength: 0, opacity: 0 },
+    visible: { pathLength: 1, opacity: 1 },
+  };
+
+  return (
+    <motion.svg
+      key={paths.length}
+      width={width}
+      height={height}
+      viewBox={`0 0 ${width} ${height}`}
+      fill="none"
+      className={`overflow-visible ${className}`}
+      initial="hidden"
+      whileInView={inView ? 'visible' : undefined}
+      animate={inView ? undefined : 'visible'}
+      viewport={{ once }}
+    >
+      <defs>
+        <mask id={maskId} maskUnits="userSpaceOnUse">
+          {paths.map((d, i) => (
+            <motion.path
+              key={i}
+              d={d}
+              stroke="white"
+              strokeWidth={fontSize * 0.22}
+              fill="none"
+              variants={variants}
+              transition={{
+                pathLength: {
+                  delay: delay + i * 0.2,
+                  duration,
+                  ease: 'easeInOut',
+                },
+                opacity: {
+                  delay: delay + i * 0.2 + 0.01,
+                  duration: 0.01,
+                },
+              }}
+              vectorEffect="non-scaling-stroke"
+              strokeLinecap="round"
+              strokeLinejoin="round"
+            />
+          ))}
+        </mask>
+      </defs>
+
+      {paths.map((d, i) => (
+        <motion.path
+          key={i}
+          d={d}
+          stroke={color}
+          strokeWidth={2}
+          fill="none"
+          style={{ transition: 'stroke 450ms cubic-bezier(0.22, 1, 0.36, 1)' }}
+          variants={variants}
+          transition={{
+            pathLength: {
+              delay: delay + i * 0.2,
+              duration,
+              ease: 'easeInOut',
+            },
+            opacity: {
+              delay: delay + i * 0.2 + 0.01,
+              duration: 0.01,
+            },
+          }}
+          vectorEffect="non-scaling-stroke"
+          strokeLinecap="butt"
+          strokeLinejoin="round"
+        />
+      ))}
+
+      <g mask={`url(#${maskId})`}>
+        {paths.map((d, i) => (
+          <path
+            key={i}
+            d={d}
+            fill={color}
+            style={{ transition: 'fill 450ms cubic-bezier(0.22, 1, 0.36, 1)' }}
+          />
+        ))}
+      </g>
+    </motion.svg>
+  );
+}
+
+export function SignatureSplash({ text = 'Chernobyl', onComplete }) {
+  // Phases: 'draw' -> 'blue' -> 'exit'
+  const [phase, setPhase] = useState('draw');
 
   useEffect(() => {
-    if (glyphPaths.length === 0) return;
-    const measured = glyphPaths.map((_, idx) => {
-      const el = pathRefs.current[idx];
-      try {
-        return el ? Math.ceil(el.getTotalLength()) : 500;
-      } catch {
-        return 500;
-      }
-    });
-    setLengths(measured);
-  }, [glyphPaths]);
+    const charCount = Math.max(text.length, 1);
+    const drawFinishMs = Math.round((0.1 + (charCount - 1) * 0.2 + 0.85) * 1000);
 
-  useEffect(() => {
-    const reduced = window.matchMedia?.('(prefers-reduced-motion: reduce)')?.matches;
-    if (reduced) {
-      const t = setTimeout(() => onComplete?.(), 350);
-      return () => clearTimeout(t);
-    }
+    const blueTimer = setTimeout(() => setPhase('blue'), drawFinishMs + 250);
+    const exitTimer = setTimeout(() => setPhase('exit'), drawFinishMs + 1150);
+    const doneTimer = setTimeout(() => {
+      if (onComplete) onComplete();
+    }, drawFinishMs + 1700);
 
-    const tBlue = setTimeout(() => setPhase('blue'), 1850);
-    const tExit = setTimeout(() => setPhase('exiting'), 2850);
-    const tDone = setTimeout(() => onComplete?.(), 3400);
     return () => {
-      clearTimeout(tBlue);
-      clearTimeout(tExit);
-      clearTimeout(tDone);
+      clearTimeout(blueTimer);
+      clearTimeout(exitTimer);
+      clearTimeout(doneTimer);
     };
-  }, [onComplete]);
+  }, [text, onComplete]);
 
-  const activeColor = phase === 'drawing' ? '#F8FAFC' : '#38BDF8';
-  const activeGlow =
-    phase === 'drawing'
-      ? 'drop-shadow(0 0 18px rgba(192, 132, 252, 0.55))'
-      : 'drop-shadow(0 0 28px rgba(56, 189, 248, 0.85))';
+  const activeColor = phase === 'draw' ? '#F8FAFC' : '#38BDF8';
 
   return (
     <div
-      onClick={() => {
-        setPhase('exiting');
-        setTimeout(() => onComplete?.(), 280);
+      className="fixed inset-0 z-[100] flex flex-col items-center justify-center bg-[#06060b] select-none transition-all duration-[550ms] ease-out"
+      style={{
+        opacity: phase === 'exit' ? 0 : 1,
+        transform: phase === 'exit' ? 'scale(1.04)' : 'scale(1)',
+        pointerEvents: phase === 'exit' ? 'none' : 'auto',
       }}
-      role="status"
-      aria-label="Initializing Chernobyl: Recall"
-      className={`fixed inset-0 z-50 flex flex-col items-center justify-center bg-[#09090D] select-none transition-all duration-500 ease-out ${
-        phase === 'exiting' ? 'opacity-0 scale-[1.03] pointer-events-none' : 'opacity-100 scale-100'
-      }`}
     >
-      {/* Subtle atmospheric radial glow */}
+      {/* Subtle ambient glow that shifts to electric blue */}
       <div
-        aria-hidden="true"
-        className="pointer-events-none absolute inset-0 transition-opacity duration-700"
+        className="pointer-events-none absolute w-[560px] h-[240px] rounded-full blur-[95px] transition-all duration-700"
         style={{
           background:
-            phase === 'drawing'
-              ? 'radial-gradient(circle at 50% 48%, rgba(115, 3, 247, 0.16) 0%, transparent 62%)'
-              : 'radial-gradient(circle at 50% 48%, rgba(56, 189, 248, 0.2) 0%, transparent 62%)',
+            phase === 'draw'
+              ? 'radial-gradient(circle, rgba(168, 85, 247, 0.18), transparent 70%)'
+              : 'radial-gradient(circle, rgba(56, 189, 248, 0.32), transparent 70%)',
         }}
       />
 
-      <div className="relative z-10 flex flex-col items-center px-6">
-        {glyphPaths.length > 0 ? (
-          <svg
-            viewBox={viewBox}
-            className="w-[min(560px,86vw)] h-auto overflow-visible transition-all duration-700"
-            style={{ filter: activeGlow }}
-          >
-            {glyphPaths.map((g, idx) => {
-              const len = lengths[idx] || 520;
-              const delayMs = idx * 115;
-              return (
-                <path
-                  key={g.id}
-                  ref={(el) => {
-                    pathRefs.current[idx] = el;
-                  }}
-                  d={g.d}
-                  fill={activeColor}
-                  stroke={activeColor}
-                  strokeWidth={2.2}
-                  strokeLinecap="round"
-                  strokeLinejoin="round"
-                  style={{
-                    strokeDasharray: len,
-                    strokeDashoffset: len,
-                    fillOpacity: 0,
-                    transition: 'stroke 650ms ease, fill 650ms ease',
-                    animation: `sigDraw 1100ms cubic-bezier(0.22, 1, 0.36, 1) ${delayMs}ms forwards, sigFill 450ms ease ${delayMs + 680}ms forwards`,
-                  }}
-                />
-              );
-            })}
-          </svg>
-        ) : (
-          <div
-            className="font-rogenz text-6xl tracking-wider transition-colors duration-700"
-            style={{ color: activeColor, filter: activeGlow }}
-          >
-            {text}
-          </div>
-        )}
+      {/* Exact Componentry Signature SVG */}
+      <div
+        className="relative flex flex-col items-center justify-center px-8 transition-all duration-500"
+        style={{
+          filter:
+            phase === 'blue' || phase === 'exit'
+              ? 'drop-shadow(0 0 22px rgba(56, 189, 248, 0.55))'
+              : 'drop-shadow(0 0 10px rgba(248, 250, 252, 0.12))',
+        }}
+      >
+        <Signature
+          text={text}
+          color={activeColor}
+          fontSize={96}
+          duration={0.85}
+          delay={0.1}
+          className="max-w-[90vw] h-auto"
+        />
 
-        <div className="mt-4 flex items-center gap-3 text-[11px] font-semibold tracking-[0.28em] uppercase text-zinc-400">
+        <div
+          className="mt-1 flex items-center gap-3 transition-all duration-500"
+          style={{
+            opacity: phase === 'draw' ? 0.55 : 0.95,
+          }}
+        >
           <span
-            className="h-1.5 w-1.5 rounded-full transition-colors duration-500"
-            style={{ backgroundColor: activeColor }}
+            className="h-px w-10 transition-colors duration-500"
+            style={{ backgroundColor: phase === 'draw' ? '#7c3aed' : '#38BDF8' }}
           />
-          <span>
-            {phase === 'drawing' ? 'INITIALIZING ZONE PROTOCOL' : 'SYSTEMS ONLINE // ENTERING ZONE'}
+          <span
+            className="text-[11px] font-semibold tracking-[0.38em] uppercase transition-colors duration-500"
+            style={{ color: phase === 'draw' ? '#a1a1aa' : '#7dd3fc' }}
+          >
+            Recall // Tactical Uplink
           </span>
+          <span
+            className="h-px w-10 transition-colors duration-500"
+            style={{ backgroundColor: phase === 'draw' ? '#7c3aed' : '#38BDF8' }}
+          />
         </div>
       </div>
     </div>
   );
 }
+
+export default SignatureSplash;
