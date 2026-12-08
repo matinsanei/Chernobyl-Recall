@@ -300,8 +300,8 @@ export default function PlayPage({
   const isAuthed = Boolean(account && sessionToken);
 
   return (
-    <div className="h-full overflow-y-auto custom-scrollbar px-8 py-6 flex flex-col justify-between">
-      <div className="max-w-7xl w-full mx-auto flex-1 flex flex-col lg:flex-row items-stretch lg:items-end justify-between gap-8 pb-2">
+    <div className="h-full overflow-y-auto custom-scrollbar px-6 py-5 flex flex-col justify-between">
+      <div className="w-full flex-1 flex flex-col lg:flex-row items-stretch lg:items-end justify-between gap-8 pb-1">
         {/* LEFT / CENTER: OPEN CINEMATIC HERO (lets the Zone artwork breathe!) */}
         <div className="flex-1 flex flex-col justify-between min-h-full py-2 max-w-2xl">
           {/* Top-left minimal briefing header (no heavy box) */}
