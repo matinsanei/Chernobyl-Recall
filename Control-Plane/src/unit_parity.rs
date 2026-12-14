@@ -145,7 +145,7 @@ pub fn dequantize_yaw(q: u16) -> f32 {
 /// Quantizes a pitch angle in degrees (`[-90.0, 90.0]`) to `u16`, matching `chernobyl::net::quantizePitch`.
 #[inline]
 pub fn quantize_pitch(pitch_degrees: f32) -> u16 {
-    if !pitch_degrees.is_finite() {
+    if pitch_degrees.is_nan() {
         return 0;
     }
     let clamped = pitch_degrees.clamp(-90.0, 90.0);
@@ -164,7 +164,7 @@ pub fn dequantize_pitch(q: u16) -> f32 {
 pub fn quantize_velocity(vx: f32, vy: f32, vz: f32) -> [i16; 3] {
     #[inline]
     fn clamp_i16(v: f32) -> i16 {
-        if !v.is_finite() {
+        if v.is_nan() {
             return 0;
         }
         if v > 32767.0 {
@@ -264,5 +264,15 @@ mod tests {
 
         let vel_clamped = quantize_velocity(40_000.0, -40_000.0, 100.0);
         assert_eq!(vel_clamped, [32767, -32767, 100]);
+
+        // Infinity saturation & NaN sanitization parity with Shared/NetworkPackets.hpp
+        assert_eq!(quantize_pitch(f32::INFINITY), 65535);
+        assert_eq!(quantize_pitch(f32::NEG_INFINITY), 0);
+        assert_eq!(quantize_pitch(f32::NAN), 0);
+        assert_eq!(
+            quantize_velocity(f32::INFINITY, f32::NEG_INFINITY, 1.0),
+            [32767, -32767, 1]
+        );
+        assert_eq!(quantize_velocity(f32::NAN, f32::NAN, 1.0), [0, 0, 1]);
     }
 }
