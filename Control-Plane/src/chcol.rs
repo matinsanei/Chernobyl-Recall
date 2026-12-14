@@ -284,33 +284,47 @@ impl ChcolWorld {
     /// Returns `true` if the ray `origin + dir * t` hits any triangle for `t` in `(K_RAY_EPSILON, max_t]`.
     #[must_use]
     pub fn raycast_occluded(&self, origin: [f32; 3], dir: [f32; 3], max_t: f32) -> bool {
+        self.raycast_occluded_with_stats(origin, dir, max_t).0
+    }
+
+    fn raycast_occluded_with_stats(
+        &self,
+        origin: [f32; 3],
+        dir: [f32; 3],
+        max_t: f32,
+    ) -> (bool, usize) {
         if !max_t.is_finite()
             || max_t <= K_RAY_EPSILON
             || !origin.iter().all(|v| v.is_finite())
             || !dir.iter().all(|v| v.is_finite())
         {
-            return false;
+            return (false, 0);
         }
 
+        let mut tri_tests = 0usize;
+
         if self.bvh_nodes.is_empty() {
-            return self
-                .triangles
-                .iter()
-                .any(|tri| self.triangle_hit(tri, origin, dir, max_t));
+            let hit = self.triangles.iter().any(|tri| {
+                tri_tests += 1;
+                self.triangle_hit(tri, origin, dir, max_t)
+            });
+            return (hit, tri_tests);
         }
 
         let mut stack = Vec::with_capacity(64);
         stack.push(self.header.bvh_root_index);
         let mut visited_steps = 0usize;
         let max_steps = self.bvh_nodes.len().saturating_mul(2).max(1);
+        let max_tri_tests = self.triangles.len().saturating_mul(2).max(1);
 
         while let Some(node_idx) = stack.pop() {
             visited_steps += 1;
             if visited_steps > max_steps {
-                return self
-                    .triangles
-                    .iter()
-                    .any(|tri| self.triangle_hit(tri, origin, dir, max_t));
+                let hit = self.triangles.iter().any(|tri| {
+                    tri_tests += 1;
+                    self.triangle_hit(tri, origin, dir, max_t)
+                });
+                return (hit, tri_tests);
             }
             let Some(node) = self.bvh_nodes.get(node_idx as usize) else {
                 continue;
@@ -323,8 +337,16 @@ impl ChcolWorld {
                 let end = start.saturating_add(node.tri_count() as usize);
                 if let Some(slice) = self.triangles.get(start..end) {
                     for tri in slice {
+                        if tri_tests >= max_tri_tests {
+                            let hit = self.triangles.iter().any(|t| {
+                                tri_tests += 1;
+                                self.triangle_hit(t, origin, dir, max_t)
+                            });
+                            return (hit, tri_tests);
+                        }
+                        tri_tests += 1;
                         if self.triangle_hit(tri, origin, dir, max_t) {
-                            return true;
+                            return (true, tri_tests);
                         }
                     }
                 }
@@ -334,7 +356,7 @@ impl ChcolWorld {
             }
         }
 
-        false
+        (false, tri_tests)
     }
 
     fn triangle_hit(&self, tri: &ColTriangle, origin: [f32; 3], dir: [f32; 3], max_t: f32) -> bool {
@@ -788,5 +810,98 @@ mod tests {
 
         assert!(world.raycast_occluded([0.0, 0.0, 0.0], [0.0, 0.0, 1.0], 150.0));
         assert!(!world.raycast_occluded([0.0, 0.0, 0.0], [0.0, 0.0, 1.0], 99.0));
+    }
+
+    #[test]
+    fn raycast_occluded_bounds_triangle_tests_on_cyclic_bvh() {
+        let vertices = [
+            // Missed triangle at z = 100 (x in [1, 2])
+            [1.0, -1.0, 100.0],
+            [2.0, -1.0, 100.0],
+            [1.0, 1.0, 100.0],
+            // Hit triangle at z = 100 (covers [0, 0, 100])
+            [-10.0, -10.0, 100.0],
+            [10.0, -10.0, 100.0],
+            [0.0, 10.0, 100.0],
+        ];
+        let count = 512usize;
+        let triangles = vec![
+            ColTriangle {
+                v0: 0,
+                v1: 1,
+                v2: 2,
+                surface_flags: 1,
+            };
+            count
+        ];
+        let bounds = Aabb {
+            min_pt: [-10.0, -10.0, 100.0],
+            max_pt: [10.0, 10.0, 100.0],
+        };
+        let mut bvh_nodes = Vec::with_capacity(count);
+        // Root (index 0): cyclic right=0, left=1
+        bvh_nodes.push(BvhNode {
+            bounds,
+            left: 1,
+            right: 0,
+        });
+        // Node 1: leaf covering all `count` triangles
+        bvh_nodes.push(BvhNode {
+            bounds,
+            left: 0,
+            right: K_LEAF_FLAG | (count as u32),
+        });
+        // Remaining valid leaves
+        for _ in 2..count {
+            bvh_nodes.push(BvhNode {
+                bounds,
+                left: 0,
+                right: K_LEAF_FLAG | 1,
+            });
+        }
+
+        let world =
+            ChcolWorld::from_bytes(&serialize_chcol(&vertices, &triangles, &bvh_nodes, 0, true))
+                .unwrap();
+
+        let (hit, tri_tests) =
+            world.raycast_occluded_with_stats([0.0, 0.0, 0.0], [0.0, 0.0, 1.0], 150.0);
+        assert!(!hit);
+        assert!(
+            tri_tests <= count * 3,
+            "expected triangle tests to be bounded (<= {}), got {tri_tests}",
+            count * 3
+        );
+
+        // Also verify fallback finds an occluded triangle outside the cyclic leaf within budget
+        let mut hit_triangles = triangles;
+        hit_triangles[count - 1] = ColTriangle {
+            v0: 3,
+            v1: 4,
+            v2: 5,
+            surface_flags: 1,
+        };
+        let mut hit_bvh = bvh_nodes;
+        hit_bvh[1] = BvhNode {
+            bounds,
+            left: 0,
+            right: K_LEAF_FLAG | ((count - 1) as u32),
+        };
+        let hit_world = ChcolWorld::from_bytes(&serialize_chcol(
+            &vertices,
+            &hit_triangles,
+            &hit_bvh,
+            0,
+            true,
+        ))
+        .unwrap();
+        let (hit2, tri_tests2) =
+            hit_world.raycast_occluded_with_stats([0.0, 0.0, 0.0], [0.0, 0.0, 1.0], 150.0);
+        assert!(hit2);
+        assert!(
+            tri_tests2 <= count * 3,
+            "expected triangle tests to be bounded (<= {}), got {tri_tests2}",
+            count * 3
+        );
     }
 }
