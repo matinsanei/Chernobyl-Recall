@@ -2,12 +2,23 @@ pub const TICK_METRICS_CAPACITY: usize = 1800;
 
 /// Fixed-capacity circular buffer for tick duration samples (in microseconds)
 /// with amortized percentile computation on telemetry scrapes.
-#[derive(Debug, Clone)]
+#[derive(Debug)]
 pub struct TickMetricsRing {
     samples: Vec<u64>,
     scratch: Vec<u64>,
     head: usize,
     len: usize,
+}
+
+impl Clone for TickMetricsRing {
+    fn clone(&self) -> Self {
+        Self {
+            samples: self.samples.clone(),
+            scratch: Vec::with_capacity(TICK_METRICS_CAPACITY),
+            head: self.head,
+            len: self.len,
+        }
+    }
 }
 
 impl Default for TickMetricsRing {
@@ -155,5 +166,22 @@ mod tests {
         assert_eq!(ring.samples.as_ptr(), initial_samples_ptr);
         assert_eq!(ring.scratch.capacity(), initial_scratch_cap);
         assert_eq!(ring.scratch.as_ptr(), initial_scratch_ptr);
+    }
+
+    #[test]
+    fn clone_preserves_scratch_capacity_without_reallocation() {
+        let mut cloned = TickMetricsRing::new().clone();
+        let initial_scratch_cap = cloned.scratch.capacity();
+        let initial_scratch_ptr = cloned.scratch.as_ptr();
+
+        assert!(
+            initial_scratch_cap >= TICK_METRICS_CAPACITY,
+            "cloned scratch capacity ({initial_scratch_cap}) must be >= {TICK_METRICS_CAPACITY}"
+        );
+
+        cloned.push(42);
+        assert_eq!(cloned.percentiles(), (42, 42, 42));
+        assert_eq!(cloned.scratch.capacity(), initial_scratch_cap);
+        assert_eq!(cloned.scratch.as_ptr(), initial_scratch_ptr);
     }
 }
