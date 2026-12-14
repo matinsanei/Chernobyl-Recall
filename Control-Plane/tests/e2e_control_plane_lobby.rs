@@ -26,6 +26,110 @@ async fn http_request(addr: std::net::SocketAddr, req: &str) -> String {
     String::from_utf8_lossy(&buf).to_string()
 }
 
+async fn handshake_player(
+    client: &UdpSocket,
+    issuer: &TicketIssuer,
+    player_id: u32,
+    lobby_id: u32,
+) {
+    let ticket = issuer.issue(
+        &format!("match-e2e-{player_id}"),
+        &format!("acct-e2e-{player_id}"),
+        lobby_id,
+        60,
+    );
+    let ticket_bytes = serde_json::to_vec(&ticket).expect("serialize ticket");
+
+    let mut hello = [0u8; 9];
+    hello[0] = PKT_HANDSHAKE;
+    hello[1..5].copy_from_slice(&player_id.to_le_bytes());
+    hello[5..9].copy_from_slice(&lobby_id.to_le_bytes());
+    client.send(&hello).await.expect("send PKT_HANDSHAKE");
+
+    let mut buf = [0u8; 1024];
+    let n = timeout(Duration::from_secs(2), client.recv(&mut buf))
+        .await
+        .expect("challenge timeout")
+        .expect("recv challenge");
+    assert_eq!(n, 27);
+    assert_eq!(buf[0], PKT_CHALLENGE);
+    let cookie = &buf[3..19];
+
+    let mut complete = Vec::with_capacity(29 + ticket_bytes.len());
+    complete.push(PKT_HANDSHAKE_COMPLETE);
+    complete.extend_from_slice(&PROTOCOL_VERSION.to_le_bytes());
+    complete.extend_from_slice(&player_id.to_le_bytes());
+    complete.extend_from_slice(&lobby_id.to_le_bytes());
+    complete.extend_from_slice(cookie);
+    complete.extend_from_slice(&(ticket_bytes.len() as u16).to_le_bytes());
+    complete.extend_from_slice(&ticket_bytes);
+    client
+        .send(&complete)
+        .await
+        .expect("send PKT_HANDSHAKE_COMPLETE");
+
+    let n_ack = timeout(Duration::from_secs(2), client.recv(&mut buf))
+        .await
+        .expect("ack timeout")
+        .expect("recv ack");
+    assert_eq!(n_ack, 21);
+    assert_eq!(buf[0], PKT_HANDSHAKE_ACK);
+    assert_eq!(u32::from_le_bytes(buf[1..5].try_into().unwrap()), player_id);
+}
+
+fn build_transform_pkt(
+    player_id: u32,
+    seq: u32,
+    client_ts_us: u64,
+    x: f32,
+    y: f32,
+    z: f32,
+) -> [u8; 50] {
+    let mut pkt = [0u8; 50];
+    pkt[0] = PKT_TRANSFORM;
+    pkt[1..5].copy_from_slice(&player_id.to_le_bytes());
+    pkt[5..9].copy_from_slice(&seq.to_le_bytes());
+    pkt[9..17].copy_from_slice(&client_ts_us.to_le_bytes());
+    pkt[17..21].copy_from_slice(&x.to_le_bytes());
+    pkt[21..25].copy_from_slice(&y.to_le_bytes());
+    pkt[25..29].copy_from_slice(&z.to_le_bytes());
+    pkt
+}
+
+async fn recv_snapshot_actor_pos(
+    client: &UdpSocket,
+    target_id: u32,
+    expected_x: f32,
+) -> (f32, f32, f32) {
+    let mut buf = [0u8; 2048];
+    timeout(Duration::from_secs(3), async {
+        loop {
+            let n = client.recv(&mut buf).await.expect("recv snapshot");
+            if n < 19 || buf[0] != PKT_STATE_SNAPSHOT {
+                continue;
+            }
+            let count = u16::from_le_bytes(buf[17..19].try_into().unwrap()) as usize;
+            if n < 19 + count * 25 {
+                continue;
+            }
+            for i in 0..count {
+                let off = 19 + i * 25;
+                let id = u32::from_le_bytes(buf[off..off + 4].try_into().unwrap());
+                if id == target_id {
+                    let x = f32::from_le_bytes(buf[off + 4..off + 8].try_into().unwrap());
+                    let y = f32::from_le_bytes(buf[off + 8..off + 12].try_into().unwrap());
+                    let z = f32::from_le_bytes(buf[off + 12..off + 16].try_into().unwrap());
+                    if (x - expected_x).abs() < 1e-3 {
+                        return (x, y, z);
+                    }
+                }
+            }
+        }
+    })
+    .await
+    .expect("timed out waiting for snapshot actor position")
+}
+
 #[tokio::test]
 async fn e2e_http_auth_ticket_and_udp_lobby_loopback() {
     let store: DynStore = Arc::new(SqliteStore::new(":memory:").expect("sqlite memory"));
@@ -82,61 +186,17 @@ async fn e2e_http_auth_ticket_and_udp_lobby_loopback() {
     );
 
     // 2. Mint Ed25519 AllocationTicket & perform 2-step UDP challenge/ack handshake
-    let ticket = issuer.issue("match-e2e-1", "acct-e2e-1", 1, 60);
-    let ticket_bytes = serde_json::to_vec(&ticket).expect("serialize ticket");
-
     let client = UdpSocket::bind("127.0.0.1:0").await.expect("client UDP");
     client.connect(udp_addr).await.expect("connect UDP");
-
     let player_id: u32 = 42;
     let lobby_id: u32 = 1;
-    let mut hello = [0u8; 9];
-    hello[0] = PKT_HANDSHAKE;
-    hello[1..5].copy_from_slice(&player_id.to_le_bytes());
-    hello[5..9].copy_from_slice(&lobby_id.to_le_bytes());
-    client.send(&hello).await.expect("send PKT_HANDSHAKE");
-
-    let mut buf = [0u8; 1024];
-    let n = timeout(Duration::from_secs(2), client.recv(&mut buf))
-        .await
-        .expect("challenge timeout")
-        .expect("recv challenge");
-    assert_eq!(n, 27);
-    assert_eq!(buf[0], PKT_CHALLENGE);
-    let cookie = &buf[3..19];
-
-    let mut complete = Vec::with_capacity(29 + ticket_bytes.len());
-    complete.push(PKT_HANDSHAKE_COMPLETE);
-    complete.extend_from_slice(&PROTOCOL_VERSION.to_le_bytes());
-    complete.extend_from_slice(&player_id.to_le_bytes());
-    complete.extend_from_slice(&lobby_id.to_le_bytes());
-    complete.extend_from_slice(cookie);
-    complete.extend_from_slice(&(ticket_bytes.len() as u16).to_le_bytes());
-    complete.extend_from_slice(&ticket_bytes);
-    client
-        .send(&complete)
-        .await
-        .expect("send PKT_HANDSHAKE_COMPLETE");
-
-    let n_ack = timeout(Duration::from_secs(2), client.recv(&mut buf))
-        .await
-        .expect("ack timeout")
-        .expect("recv ack");
-    assert_eq!(n_ack, 21);
-    assert_eq!(buf[0], PKT_HANDSHAKE_ACK);
-    assert_eq!(u32::from_le_bytes(buf[1..5].try_into().unwrap()), player_id);
+    handshake_player(&client, &issuer, player_id, lobby_id).await;
 
     // 3. Send PKT_TRANSFORM and verify PKT_STATE_SNAPSHOT egress + zero AC violations
-    let mut xform = [0u8; 50];
-    xform[0] = PKT_TRANSFORM;
-    xform[1..5].copy_from_slice(&player_id.to_le_bytes());
-    xform[5..9].copy_from_slice(&1u32.to_le_bytes());
-    xform[9..17].copy_from_slice(&1000u64.to_le_bytes());
-    xform[17..21].copy_from_slice(&12.0f32.to_le_bytes());
-    xform[21..25].copy_from_slice(&18.0f32.to_le_bytes());
-    xform[25..29].copy_from_slice(&10.0f32.to_le_bytes());
+    let xform = build_transform_pkt(player_id, 1, 1000, 12.0, 18.0, 10.0);
     client.send(&xform).await.expect("send PKT_TRANSFORM");
 
+    let mut buf = [0u8; 1024];
     let n_snap = timeout(Duration::from_secs(2), client.recv(&mut buf))
         .await
         .expect("snapshot timeout")
@@ -149,5 +209,68 @@ async fn e2e_http_auth_ticket_and_udp_lobby_loopback() {
     assert_eq!(telemetry.anticheat_violations, 0);
 
     http_handle.abort();
+    udp_handle.abort();
+}
+
+#[tokio::test]
+async fn e2e_lobby_coordinate_clamping_and_unit_bounds() {
+    let issuer = TicketIssuer::generate_ephemeral();
+    let verifier =
+        TicketVerifier::from_single_public_key(issuer.key_id(), &issuer.public_key_b64())
+            .expect("verifier");
+
+    let lobby_id: u32 = 1;
+    let lobby = LobbyEngine::new(lobby_id, 300, 60).with_security(PROTOCOL_VERSION, Some(verifier));
+    let udp_socket = Arc::new(UdpSocket::bind("127.0.0.1:0").await.expect("bind UDP"));
+    let udp_addr = udp_socket.local_addr().expect("udp local addr");
+    let udp_handle = tokio::spawn(lobby.clone().run_udp_on_socket(udp_socket));
+
+    let client_a = UdpSocket::bind("127.0.0.1:0").await.expect("client A UDP");
+    client_a.connect(udp_addr).await.expect("connect A");
+    let player_a: u32 = 101;
+    handshake_player(&client_a, &issuer, player_a, lobby_id).await;
+
+    let client_b = UdpSocket::bind("127.0.0.1:0").await.expect("client B UDP");
+    client_b.connect(udp_addr).await.expect("connect B");
+    let player_b: u32 = 102;
+    handshake_player(&client_b, &issuer, player_b, lobby_id).await;
+
+    // 1. Out-of-bounds movement packet (5000.0, -5000.0, 3000.0) must be clamped to
+    //    ([-4000.0, 4000.0] m horizontal, [-500.0, 2000.0] m vertical).
+    let oob_xform = build_transform_pkt(player_a, 1, 1000, 5000.0, -5000.0, 3000.0);
+    client_a
+        .send(&oob_xform)
+        .await
+        .expect("send OOB PKT_TRANSFORM");
+
+    // Place player B in an adjacent AOI cell so B's snapshot includes A's clamped coordinates.
+    let valid_b_1 = build_transform_pkt(player_b, 1, 1000, 3950.0, -3950.0, 100.0);
+    client_b
+        .send(&valid_b_1)
+        .await
+        .expect("send valid PKT_TRANSFORM");
+
+    let (ax, ay, az) = recv_snapshot_actor_pos(&client_b, player_a, 4000.0).await;
+    assert_eq!(ax, 4000.0, "x must be clamped to +4000.0 m");
+    assert_eq!(ay, -4000.0, "y must be clamped to -4000.0 m");
+    assert_eq!(az, 2000.0, "z must be clamped to +2000.0 m");
+
+    // 2. Valid meter-scale movement (1.0 m in 100 ms = 10.0 m/s) must be accepted without AC flags.
+    tokio::time::sleep(Duration::from_millis(100)).await;
+    let valid_b_2 = build_transform_pkt(player_b, 2, 101_000, 3951.0, -3950.0, 100.0);
+    client_b
+        .send(&valid_b_2)
+        .await
+        .expect("send valid meter-scale PKT_TRANSFORM");
+
+    let (bx, by, bz) = recv_snapshot_actor_pos(&client_a, player_b, 3951.0).await;
+    assert!((bx - 3951.0).abs() < 1e-3);
+    assert!((by - (-3950.0)).abs() < 1e-3);
+    assert!((bz - 100.0).abs() < 1e-3);
+
+    let telemetry = lobby.get_telemetry();
+    assert_eq!(telemetry.active_players, 2);
+    assert_eq!(telemetry.anticheat_violations, 0);
+
     udp_handle.abort();
 }
