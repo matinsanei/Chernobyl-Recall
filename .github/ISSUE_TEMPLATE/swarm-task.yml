@@ -1,0 +1,46 @@
+name: Swarm Micro-Task (TDD)
+description: Atomic 1-2 file TDD task sized for stateless Swarm agents
+title: "swarm(<area>): <short imperative summary>"
+labels: ["swarm-ready", "tdd"]
+body:
+  - type: input
+    id: parent_epic
+    attributes:
+      label: Parent Epic / Issue
+      placeholder: "#22, #23, #25, etc."
+    validations:
+      required: false
+  - type: textarea
+    id: target_files
+    attributes:
+      label: Target Files (Max 2)
+      description: Exact relative paths the Swarm worker is allowed to modify.
+      placeholder: |
+        - Control-Plane/src/anticheat.rs
+        - Control-Plane/tests/tdd_swarm_targets.rs (remove #[ignore])
+    validations:
+      required: true
+  - type: textarea
+    id: tdd_command
+    attributes:
+      label: TDD Test Command (RED -> GREEN)
+      description: Exact command to verify RED before implementation and GREEN after.
+      placeholder: |
+        cd Control-Plane && cargo test --locked --test tdd_swarm_targets tdd_issue25_unit_parity_sprint_jump_speed_no_false_speedhack -- --ignored
+    validations:
+      required: true
+  - type: textarea
+    id: acceptance_criteria
+    attributes:
+      label: Acceptance Criteria
+      description: Concrete, verifiable requirements.
+    validations:
+      required: true
+  - type: textarea
+    id: out_of_scope
+    attributes:
+      label: Out of Scope
+      description: Files or subsystems the worker MUST NOT touch.
+      value: |
+        - Do not modify unrelated files outside Target Files.
+        - Do not touch the S.T.A.L.K.E.R. 2 game directory (CLAUDE.md Zero-Touch Policy).

@@ -1,14 +1,6 @@
-mod agones;
-mod anticheat;
-mod api;
-mod chat;
-mod lobby;
-mod matchmaker;
-mod models;
-mod moderation;
-mod orchestrator;
-mod store;
-mod tickets;
+use deadzone_server::{
+    agones, api, chat, lobby, matchmaker, moderation, orchestrator, store, tickets,
+};
 
 use api::{create_router, AppState};
 use chat::ChatHub;

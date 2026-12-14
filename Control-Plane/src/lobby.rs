@@ -307,11 +307,15 @@ impl LobbyEngine {
 
     pub async fn run_udp_server(self, bind_addr: &str) -> std::io::Result<()> {
         let socket = Arc::new(UdpSocket::bind(bind_addr).await?);
+        let local_addr = socket.local_addr()?;
         info!(
             "[LOBBY-{}] Authoritative UDP Game Server listening on {} (Max: {} players @ {} Hz, budget {}us)",
-            self.lobby_id, bind_addr, self.max_players, self.tick_rate_hz, self.tick_budget_us
+            self.lobby_id, local_addr, self.max_players, self.tick_rate_hz, self.tick_budget_us
         );
+        self.run_udp_on_socket(socket).await
+    }
 
+    pub async fn run_udp_on_socket(self, socket: Arc<UdpSocket>) -> std::io::Result<()> {
         let rx_socket = socket.clone();
         let rx_engine = self.clone();
         let pending_damages = Arc::new(Mutex::new(Vec::<PendingDamage>::with_capacity(256)));

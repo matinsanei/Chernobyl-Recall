@@ -31,6 +31,7 @@ chernobyl_add_test(TestSharedPackets TestSharedPackets.cpp)
 chernobyl_add_test(TestNetworkQos TestNetworkQos.cpp)
 chernobyl_add_test(TestWorldCollision TestWorldCollision.cpp)
 chernobyl_add_test(TestGameTypes TestGameTypes.cpp)
+chernobyl_add_test(TestUnitParity TestUnitParity.cpp)
 
 # Phase 2: /Dedicated-Server Zero-Alloc, Spatial BVH, LagCompensator & Server Systems
 chernobyl_add_test(TestZeroAlloc
