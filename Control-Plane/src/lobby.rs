@@ -2,7 +2,7 @@ use hmac::{Hmac, Mac};
 use rand::RngCore;
 use serde::Serialize;
 use sha2::Sha256;
-use std::collections::{HashMap, VecDeque};
+use std::collections::HashMap;
 use std::net::SocketAddr;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
@@ -130,7 +130,75 @@ struct RateEntry {
     count: u32,
 }
 
-type PosHistory = Arc<Mutex<VecDeque<HashMap<u32, (f32, f32, f32)>>>>;
+struct LagCompFrame {
+    entries: Vec<(u32, (f32, f32, f32))>,
+}
+
+impl LagCompFrame {
+    fn with_capacity(max_players: usize) -> Self {
+        Self {
+            entries: Vec::with_capacity(max_players),
+        }
+    }
+
+    fn lookup(&self, player_id: u32) -> Option<(f32, f32, f32)> {
+        self.entries
+            .binary_search_by_key(&player_id, |&(id, _)| id)
+            .ok()
+            .map(|idx| self.entries[idx].1)
+    }
+}
+
+struct LagCompRingBuffer {
+    frames: Vec<LagCompFrame>,
+    head: usize,
+    len: usize,
+}
+
+impl LagCompRingBuffer {
+    fn new(max_players: usize) -> Self {
+        let mut frames = Vec::with_capacity(LAG_COMP_HISTORY_TICKS);
+        for _ in 0..LAG_COMP_HISTORY_TICKS {
+            frames.push(LagCompFrame::with_capacity(max_players));
+        }
+        Self {
+            frames,
+            head: 0,
+            len: 0,
+        }
+    }
+
+    fn push_frame<'a, I>(&mut self, players: I)
+    where
+        I: Iterator<Item = &'a PlayerState>,
+    {
+        let next_idx = if self.len == 0 {
+            0
+        } else {
+            (self.head + 1) % LAG_COMP_HISTORY_TICKS
+        };
+        let frame = &mut self.frames[next_idx];
+        frame.entries.clear();
+        for p in players {
+            frame.entries.push((p.id, (p.x, p.y, p.z)));
+        }
+        frame.entries.sort_unstable_by_key(|&(id, _)| id);
+        self.head = next_idx;
+        if self.len < LAG_COMP_HISTORY_TICKS {
+            self.len += 1;
+        }
+    }
+
+    fn rewind_frame(&self, ticks_back: usize) -> Option<&LagCompFrame> {
+        if self.len <= ticks_back {
+            return None;
+        }
+        let idx = (self.head + LAG_COMP_HISTORY_TICKS - ticks_back) % LAG_COMP_HISTORY_TICKS;
+        Some(&self.frames[idx])
+    }
+}
+
+type PosHistory = Arc<Mutex<LagCompRingBuffer>>;
 
 #[derive(Clone)]
 pub struct LobbyEngine {
@@ -188,7 +256,7 @@ impl LobbyEngine {
             tick_rate_hz: safe_hz,
             tick_budget_us,
             players: Arc::new(Mutex::new(HashMap::with_capacity(max_players))),
-            history: Arc::new(Mutex::new(VecDeque::with_capacity(LAG_COMP_HISTORY_TICKS))),
+            history: Arc::new(Mutex::new(LagCompRingBuffer::new(max_players))),
             obstacles: Arc::new(obstacles),
             rate_limits: Arc::new(Mutex::new(HashMap::with_capacity(512))),
             telemetry: Arc::new(Mutex::new(LobbyTelemetry {
@@ -390,20 +458,15 @@ impl LobbyEngine {
                 }
 
                 grid.clear();
-                let mut pos_snapshot = HashMap::with_capacity(players.len());
                 for p in players.values() {
                     let cx = (p.x / CELL_SIZE).floor() as i32;
                     let cy = (p.y / CELL_SIZE).floor() as i32;
                     grid.entry((cx, cy)).or_default().push(p.id);
-                    pos_snapshot.insert(p.id, (p.x, p.y, p.z));
                 }
 
                 {
                     let mut hist = self.history.lock().unwrap();
-                    if hist.len() >= LAG_COMP_HISTORY_TICKS {
-                        hist.pop_front();
-                    }
-                    hist.push_back(pos_snapshot);
+                    hist.push_frame(players.values());
                 }
 
                 let damages = {
@@ -751,16 +814,6 @@ impl LobbyEngine {
                     }
                 }
 
-                // 2. Lag-compensation rewind: look up historical positions ~2 ticks back
-                let rewind_positions: Option<HashMap<u32, (f32, f32, f32)>> = {
-                    let hist = self.history.lock().unwrap();
-                    if hist.len() >= 3 {
-                        Some(hist[hist.len() - 3].clone())
-                    } else {
-                        None
-                    }
-                };
-
                 let hit_radius_sq = 0.75_f32 * 0.75_f32;
                 let mut closest_hit: Option<(u32, f32)> = None;
                 let mut hit_result: Option<PendingDamage> = None;
@@ -774,26 +827,32 @@ impl LobbyEngine {
                         return;
                     }
 
-                    for p in players.values() {
-                        if p.id == attacker_id {
-                            continue;
-                        }
-                        let (px, py, pz) = rewind_positions
-                            .as_ref()
-                            .and_then(|h| h.get(&p.id).copied())
-                            .unwrap_or((p.x, p.y, p.z));
-                        let vx = px - ox;
-                        let vy = py - oy;
-                        let vz = pz - oz;
-                        let t = vx * ndx + vy * ndy + vz * ndz;
-                        if t < 0.0 || t > max_range {
-                            continue;
-                        }
-                        let perp_sq = (vx * vx + vy * vy + vz * vz) - t * t;
-                        if perp_sq <= hit_radius_sq
-                            && closest_hit.is_none_or(|(_, best_t)| t < best_t)
-                        {
-                            closest_hit = Some((p.id, t));
+                    // 2. Lag-compensation rewind: look up historical positions ~2 ticks back
+                    //    Lock order matches tick loop (players -> history) with zero heap allocations.
+                    {
+                        let hist = self.history.lock().unwrap();
+                        let rewind_frame = hist.rewind_frame(2);
+
+                        for p in players.values() {
+                            if p.id == attacker_id {
+                                continue;
+                            }
+                            let (px, py, pz) = rewind_frame
+                                .and_then(|f| f.lookup(p.id))
+                                .unwrap_or((p.x, p.y, p.z));
+                            let vx = px - ox;
+                            let vy = py - oy;
+                            let vz = pz - oz;
+                            let t = vx * ndx + vy * ndy + vz * ndz;
+                            if t < 0.0 || t > max_range {
+                                continue;
+                            }
+                            let perp_sq = (vx * vx + vy * vy + vz * vz) - t * t;
+                            if perp_sq <= hit_radius_sq
+                                && closest_hit.is_none_or(|(_, best_t)| t < best_t)
+                            {
+                                closest_hit = Some((p.id, t));
+                            }
                         }
                     }
 
@@ -905,5 +964,52 @@ mod tests {
         assert_eq!(t.tick_rate_hz, 60);
         assert_eq!(t.tick_budget_us, 16_666);
         assert_eq!(t.tick_overruns, 0);
+    }
+
+    #[test]
+    fn test_lag_comp_ring_buffer_rewind_and_wrap() {
+        let mut ring = LagCompRingBuffer::new(4);
+        let addr: SocketAddr = "127.0.0.1:9000".parse().unwrap();
+        let make_player = |id: u32, x: f32| PlayerState {
+            id,
+            addr,
+            x,
+            y: x * 2.0,
+            z: 10.0,
+            yaw: 0.0,
+            pitch: 0.0,
+            vx: 0.0,
+            vy: 0.0,
+            vz: 0.0,
+            hp: 100.0,
+            flags: 0,
+            last_seq: 0,
+            last_client_ts_us: 0,
+            last_seen: Instant::now(),
+        };
+
+        assert!(ring.rewind_frame(2).is_none());
+
+        for tick in 0..75u32 {
+            let p_hi = make_player(42, tick as f32);
+            let p_lo = make_player(7, (tick * 10) as f32);
+            ring.push_frame([&p_hi, &p_lo].into_iter());
+
+            if tick < 2 {
+                assert!(ring.rewind_frame(2).is_none());
+            } else {
+                let frame = ring.rewind_frame(2).expect("frame 2 ticks back must exist");
+                let expected_tick = (tick - 2) as f32;
+                assert_eq!(
+                    frame.lookup(42),
+                    Some((expected_tick, expected_tick * 2.0, 10.0))
+                );
+                assert_eq!(
+                    frame.lookup(7),
+                    Some((expected_tick * 10.0, expected_tick * 20.0, 10.0))
+                );
+                assert_eq!(frame.lookup(999), None);
+            }
+        }
     }
 }
