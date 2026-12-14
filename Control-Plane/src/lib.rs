@@ -6,6 +6,7 @@ pub mod lobby;
 pub mod matchmaker;
 pub mod models;
 pub mod moderation;
+pub mod net_egress;
 pub mod orchestrator;
 pub mod store;
 pub mod tickets;
