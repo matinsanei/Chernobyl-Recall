@@ -7,5 +7,6 @@ pub mod matchmaker;
 pub mod models;
 pub mod moderation;
 pub mod orchestrator;
+pub mod protocol_v3;
 pub mod store;
 pub mod tickets;
