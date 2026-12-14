@@ -96,11 +96,21 @@ impl UdpFanoutPool {
     /// Binds `shard_count` UDP sockets to `bind_addr`.
     ///
     /// When `bind_addr.port() == 0`, each shard receives a distinct ephemeral OS port.
+    /// Binding multiple shards (`shard_count > 1`) to a nonzero port is rejected with
+    /// [`io::ErrorKind::InvalidInput`] because `std::net::UdpSocket::bind` does not
+    /// configure `SO_REUSEPORT`; use port `0` or [`Self::from_tokio_sockets`] with
+    /// pre-configured sockets instead.
     pub async fn bind(bind_addr: SocketAddr, shard_count: usize) -> io::Result<Self> {
         if shard_count == 0 {
             return Err(io::Error::new(
                 io::ErrorKind::InvalidInput,
                 "shard_count must be at least 1",
+            ));
+        }
+        if bind_addr.port() != 0 && shard_count > 1 {
+            return Err(io::Error::new(
+                io::ErrorKind::InvalidInput,
+                "binding multiple shards to a nonzero port is not supported; use port 0 or from_tokio_sockets",
             ));
         }
 
@@ -369,6 +379,16 @@ mod tests {
             .err()
             .expect("empty socket list should fail");
         assert_eq!(err2.kind(), io::ErrorKind::InvalidInput);
+    }
+
+    #[tokio::test]
+    async fn test_nonzero_port_multi_shard_rejected() {
+        let addr: SocketAddr = ([127, 0, 0, 1], 40_000).into();
+        let err = UdpFanoutPool::bind(addr, 2)
+            .await
+            .err()
+            .expect("nonzero port with multiple shards should fail");
+        assert_eq!(err.kind(), io::ErrorKind::InvalidInput);
     }
 
     #[tokio::test]
