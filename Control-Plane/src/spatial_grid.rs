@@ -97,10 +97,12 @@ impl FlatSpatialGrid {
             return;
         }
 
+        let max_i = (GRID_DIM as isize) - 1;
+        let cell_radius = cell_radius.min(max_i);
+
         let (cx, cy) = Self::cell_coords(x, y);
         let cx_i = cx as isize;
         let cy_i = cy as isize;
-        let max_i = (GRID_DIM as isize) - 1;
 
         let min_x = (cx_i - cell_radius).max(0) as usize;
         let max_x = (cx_i + cell_radius).min(max_i) as usize;
@@ -242,5 +244,18 @@ mod tests {
         grid.query_nearby(50.0, 50.0, &mut out);
         out.sort_unstable();
         assert_eq!(out, vec![1, 2, 3, 4, 5]);
+    }
+
+    #[test]
+    fn test_query_cells_within_isize_max_no_overflow() {
+        let mut grid = FlatSpatialGrid::with_capacity(16);
+        grid.insert(1, -4000.0, -4000.0); // (0, 0)
+        grid.insert(2, 0.0, 0.0); // (40, 40)
+        grid.insert(3, 3999.9, 3999.9); // (79, 79)
+
+        let mut out = Vec::with_capacity(16);
+        grid.query_cells_within(0.0, 0.0, isize::MAX, &mut out);
+        out.sort_unstable();
+        assert_eq!(out, vec![1, 2, 3]);
     }
 }
