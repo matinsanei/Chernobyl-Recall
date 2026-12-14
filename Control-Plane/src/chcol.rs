@@ -67,11 +67,13 @@ pub struct Aabb {
 }
 
 impl Aabb {
-    /// Slab AABB-ray intersection test for `t` in `[0.0, max_t]`.
+    /// Slab AABB-ray intersection test for `t` in `[0.0, max_t]`, widened by a small
+    /// tolerance so `f32` reciprocal rounding cannot reject exact endpoint hits.
     #[must_use]
     pub fn ray_intersects(&self, origin: [f32; 3], dir: [f32; 3], max_t: f32) -> bool {
-        let mut t_min = 0.0_f32;
-        let mut t_max = max_t;
+        let tol = 1e-4_f32 * (1.0 + max_t.abs());
+        let mut t_min = -tol;
+        let mut t_max = max_t + tol;
 
         for i in 0..3 {
             if dir[i] == 0.0 {
@@ -86,8 +88,8 @@ impl Aabb {
             if t0 > t1 {
                 std::mem::swap(&mut t0, &mut t1);
             }
-            t_min = t_min.max(t0);
-            t_max = t_max.min(t1);
+            t_min = t_min.max(t0 - tol);
+            t_max = t_max.min(t1 + tol);
             if t_min > t_max {
                 return false;
             }
@@ -305,7 +307,10 @@ impl ChcolWorld {
         while let Some(node_idx) = stack.pop() {
             visited_steps += 1;
             if visited_steps > max_steps {
-                break;
+                return self
+                    .triangles
+                    .iter()
+                    .any(|tri| self.triangle_hit(tri, origin, dir, max_t));
             }
             let Some(node) = self.bvh_nodes.get(node_idx as usize) else {
                 continue;
@@ -718,5 +723,70 @@ mod tests {
             ChcolWorld::from_bytes(&serialize_chcol(&vertices, &triangles, &[], 0, true)).unwrap();
         assert!(no_bvh.raycast_occluded([0.0, 0.0, 0.0], [0.0, 0.0, 1.0], 100.0));
         assert!(!no_bvh.raycast_occluded([0.0, 0.0, 0.0], [0.0, -1.0, 0.0], 100.0));
+    }
+
+    #[test]
+    fn raycast_occluded_exact_endpoint_with_f32_aabb_rounding() {
+        let vertices = [[-50.0, -50.0, 21.0], [50.0, -50.0, 21.0], [0.0, 50.0, 21.0]];
+        let triangles = [ColTriangle {
+            v0: 0,
+            v1: 1,
+            v2: 2,
+            surface_flags: 1,
+        }];
+        let bvh_nodes = [BvhNode {
+            bounds: Aabb {
+                min_pt: [-50.0, -50.0, 21.0],
+                max_pt: [50.0, 50.0, 21.0],
+            },
+            left: 0,
+            right: K_LEAF_FLAG | 1,
+        }];
+        let world =
+            ChcolWorld::from_bytes(&serialize_chcol(&vertices, &triangles, &bvh_nodes, 0, true))
+                .unwrap();
+
+        assert!(world.raycast_occluded([0.0, 0.0, 0.0], [0.0, 0.0, 7.0], 3.0));
+    }
+
+    #[test]
+    fn raycast_occluded_falls_back_to_linear_scan_on_cyclic_bvh() {
+        let vertices = [
+            [-50.0, -50.0, 100.0],
+            [50.0, -50.0, 100.0],
+            [0.0, 50.0, 100.0],
+        ];
+        let triangles = [ColTriangle {
+            v0: 0,
+            v1: 1,
+            v2: 2,
+            surface_flags: 1,
+        }];
+        let bvh_nodes = [
+            // Root (index 0) self-loops on left child before reaching node 1
+            BvhNode {
+                bounds: Aabb {
+                    min_pt: [-50.0, -50.0, 100.0],
+                    max_pt: [50.0, 50.0, 100.0],
+                },
+                left: 0,
+                right: 1,
+            },
+            // Valid wall leaf (index 1)
+            BvhNode {
+                bounds: Aabb {
+                    min_pt: [-50.0, -50.0, 100.0],
+                    max_pt: [50.0, 50.0, 100.0],
+                },
+                left: 0,
+                right: K_LEAF_FLAG | 1,
+            },
+        ];
+        let world =
+            ChcolWorld::from_bytes(&serialize_chcol(&vertices, &triangles, &bvh_nodes, 0, true))
+                .unwrap();
+
+        assert!(world.raycast_occluded([0.0, 0.0, 0.0], [0.0, 0.0, 1.0], 150.0));
+        assert!(!world.raycast_occluded([0.0, 0.0, 0.0], [0.0, 0.0, 1.0], 99.0));
     }
 }
