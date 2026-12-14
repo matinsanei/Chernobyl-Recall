@@ -7,7 +7,7 @@ use tokio::net::UdpSocket;
 pub const DEFAULT_BATCH_CAPACITY: usize = 256;
 
 /// Maximum payload size per queued UDP datagram (safe IPv4/IPv6 MTU ceiling).
-pub const MAX_DATAGRAM_BYTES: usize = 1472;
+pub const MAX_DATAGRAM_BYTES: usize = 1200;
 
 /// Requested kernel socket send/receive buffer size (1 MiB) for UDP egress.
 const TUNED_SOCKET_BUF_BYTES: i32 = 1024 * 1024;
@@ -137,11 +137,27 @@ impl SnapshotBatchBuffer {
 
     /// Flushes all queued datagrams to `socket` and clears the buffer.
     ///
+    /// If sending fails partway through, already-sent datagrams are removed
+    /// in-place without allocating so only the unsent suffix remains queued.
+    ///
     /// Returns the number of datagrams sent.
     pub async fn flush_to_socket(&mut self, socket: &UdpSocket) -> io::Result<usize> {
         let total = self.count;
-        for slot in &self.slots[..total] {
-            socket.send_to(&slot.buf[..slot.len], slot.addr).await?;
+        let mut sent = 0;
+        while sent < total {
+            let slot = &self.slots[sent];
+            match socket.send_to(&slot.buf[..slot.len], slot.addr).await {
+                Ok(_) => {
+                    sent += 1;
+                }
+                Err(err) => {
+                    if sent > 0 {
+                        self.slots[..total].rotate_left(sent);
+                    }
+                    self.count = total - sent;
+                    return Err(err);
+                }
+            }
         }
         self.clear();
         Ok(total)
@@ -450,5 +466,69 @@ mod tests {
         let shared_addr = sock_a.local_addr().unwrap();
         let sock_b = bind_tuned_udp_socket(shared_addr).unwrap();
         assert_eq!(sock_b.local_addr().unwrap(), shared_addr);
+    }
+
+    #[test]
+    fn max_datagram_bytes_is_ipv6_safe_and_rejects_over_1200() {
+        const { assert!(MAX_DATAGRAM_BYTES <= 1200) };
+        let mut batch = SnapshotBatchBuffer::new(2);
+        let addr: SocketAddr = "127.0.0.1:41001".parse().unwrap();
+
+        let ok_payload = vec![0x55u8; 1200];
+        assert!(batch.push_datagram(addr, &ok_payload).is_ok());
+
+        let too_large = vec![0x55u8; 1201];
+        assert_eq!(
+            batch.push_datagram(addr, &too_large),
+            Err(BatchPushError::PayloadTooLarge {
+                len: 1201,
+                max: MAX_DATAGRAM_BYTES,
+            })
+        );
+    }
+
+    #[tokio::test]
+    async fn partial_flush_failure_retains_only_unsent_suffix_without_allocating() {
+        let sender = bind_tuned_udp_socket("127.0.0.1:0".parse().unwrap()).unwrap();
+        let receiver = bind_tuned_udp_socket("127.0.0.1:0".parse().unwrap()).unwrap();
+        let recv_addr = receiver.local_addr().unwrap();
+        let bad_v6_addr: SocketAddr = "[::1]:9".parse().unwrap();
+
+        let mut batch = SnapshotBatchBuffer::new(4);
+        let initial_ptr = batch.backing_ptr();
+        let initial_cap = batch.capacity();
+
+        batch.push_datagram(recv_addr, b"first-ok").unwrap();
+        batch.push_datagram(bad_v6_addr, b"second-fail").unwrap();
+        batch.push_datagram(recv_addr, b"third-ok").unwrap();
+
+        let res = batch.flush_to_socket(&sender).await;
+        assert!(
+            res.is_err(),
+            "expected IPv4 socket send to IPv6 addr to fail"
+        );
+
+        let mut buf = [0u8; 64];
+        let (n, _) = tokio::time::timeout(
+            std::time::Duration::from_secs(2),
+            receiver.recv_from(&mut buf),
+        )
+        .await
+        .expect("timed out waiting for first datagram")
+        .unwrap();
+        assert_eq!(&buf[..n], b"first-ok");
+
+        assert_eq!(batch.backing_ptr(), initial_ptr);
+        assert_eq!(batch.capacity(), initial_cap);
+        assert_eq!(batch.len(), 2);
+
+        let remaining: Vec<(SocketAddr, &[u8])> = batch.as_slices().collect();
+        assert_eq!(
+            remaining,
+            vec![
+                (bad_v6_addr, b"second-fail".as_slice()),
+                (recv_addr, b"third-ok".as_slice()),
+            ]
+        );
     }
 }
