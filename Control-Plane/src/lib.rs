@@ -8,4 +8,5 @@ pub mod models;
 pub mod moderation;
 pub mod orchestrator;
 pub mod store;
+pub mod tick_metrics;
 pub mod tickets;
