@@ -1269,8 +1269,7 @@ impl WirePacket for S2CNetStatsPacket {
         Ok(Self::WIRE_SIZE)
     }
 
-    fn decode(&self_src: &[u8]) -> Result<Self, CodecError> {
-        let src = self_src;
+    fn decode(src: &[u8]) -> Result<Self, CodecError> {
         if src.len() < Self::WIRE_SIZE {
             return Err(CodecError::BufferTooSmall);
         }
@@ -2014,7 +2013,9 @@ pub fn serialize_packet<P: WirePacket>(
     timestamp_ms: u64,
     payload: &P,
 ) -> Result<usize, CodecError> {
-    let total_size = PACKET_HEADER_SIZE + P::WIRE_SIZE;
+    let total_size = PACKET_HEADER_SIZE
+        .checked_add(P::WIRE_SIZE)
+        .ok_or(CodecError::PacketExceedsMtu(usize::MAX))?;
     if total_size > MAX_PACKET_BYTES {
         return Err(CodecError::PacketExceedsMtu(total_size));
     }
@@ -2039,6 +2040,9 @@ pub fn serialize_packet<P: WirePacket>(
 
 /// Parses and validates a Protocol v3 `PacketHeader` from a UDP datagram.
 pub fn parse_header(datagram: &[u8]) -> Result<PacketHeader, CodecError> {
+    if datagram.len() > MAX_PACKET_BYTES {
+        return Err(CodecError::PacketExceedsMtu(datagram.len()));
+    }
     if datagram.len() < PACKET_HEADER_SIZE {
         return Err(CodecError::BufferTooSmall);
     }
@@ -2171,11 +2175,14 @@ pub fn extract_player_state_batch_entries(
     entry_count: u16,
     out_entries: &mut [S2CPlayerStatePacket],
 ) -> Result<usize, CodecError> {
-    let count = usize::from(entry_count).min(out_entries.len());
-    let needed = count * S2CPlayerStatePacket::WIRE_SIZE;
-    if entries_bytes.len() < needed {
+    let declared_count = usize::from(entry_count);
+    let declared_needed = declared_count
+        .checked_mul(S2CPlayerStatePacket::WIRE_SIZE)
+        .ok_or(CodecError::TruncatedPayload)?;
+    if entries_bytes.len() < declared_needed {
         return Err(CodecError::TruncatedPayload);
     }
+    let count = declared_count.min(out_entries.len());
     for (i, slot) in out_entries.iter_mut().take(count).enumerate() {
         let start = i * S2CPlayerStatePacket::WIRE_SIZE;
         *slot = S2CPlayerStatePacket::decode(
@@ -2990,5 +2997,91 @@ mod tests {
             z: 3.0
         }
         .is_finite());
+    }
+
+    #[test]
+    fn serialize_packet_rejects_wire_size_overflow() {
+        struct OversizedWirePacket;
+        impl WirePacket for OversizedWirePacket {
+            const WIRE_SIZE: usize = usize::MAX - (PACKET_HEADER_SIZE - 1);
+            fn encode(&self, _dst: &mut [u8]) -> Result<usize, CodecError> {
+                Ok(0)
+            }
+            fn decode(_src: &[u8]) -> Result<Self, CodecError> {
+                Ok(Self)
+            }
+        }
+
+        let mut empty = [];
+        assert_eq!(
+            serialize_packet(
+                &mut empty,
+                PacketType::C2SNetworkPing,
+                NetworkChannel::Control,
+                1,
+                2,
+                &OversizedWirePacket,
+            ),
+            Err(CodecError::PacketExceedsMtu(usize::MAX))
+        );
+    }
+
+    #[test]
+    fn parse_header_rejects_oversized_datagram_above_mtu() {
+        let mut datagram = [0u8; MAX_PACKET_BYTES + 1];
+        let ping = C2SNetworkPingPacket {
+            client_send_ms: 42,
+            client_tick: 7,
+        };
+        let used = serialize_packet(
+            &mut datagram[..MAX_PACKET_BYTES],
+            PacketType::C2SNetworkPing,
+            NetworkChannel::Control,
+            1,
+            100,
+            &ping,
+        )
+        .unwrap();
+        assert_eq!(used, PACKET_HEADER_SIZE + C2SNetworkPingPacket::WIRE_SIZE);
+
+        // Even though header.payload_size is 12, the physical datagram exceeds MAX_PACKET_BYTES.
+        assert_eq!(
+            parse_header(&datagram),
+            Err(CodecError::PacketExceedsMtu(MAX_PACKET_BYTES + 1))
+        );
+    }
+
+    #[test]
+    fn extract_player_state_batch_validates_full_batch_before_truncating_to_dest() {
+        let e1 = S2CPlayerStatePacket {
+            player_id: 1,
+            ..Default::default()
+        };
+        let e2 = S2CPlayerStatePacket {
+            player_id: 2,
+            ..Default::default()
+        };
+
+        let mut full_bytes = [0u8; 2 * S2CPlayerStatePacket::WIRE_SIZE];
+        e1.encode(&mut full_bytes[..S2CPlayerStatePacket::WIRE_SIZE])
+            .unwrap();
+        e2.encode(&mut full_bytes[S2CPlayerStatePacket::WIRE_SIZE..])
+            .unwrap();
+
+        // Incomplete batch: entry_count = 2, source only has 1 entry, dest has 1 slot -> TruncatedPayload.
+        let mut one_slot = [S2CPlayerStatePacket::default(); 1];
+        assert_eq!(
+            extract_player_state_batch_entries(
+                &full_bytes[..S2CPlayerStatePacket::WIRE_SIZE],
+                2,
+                &mut one_slot,
+            ),
+            Err(CodecError::TruncatedPayload)
+        );
+
+        // Complete batch: entry_count = 2, source has 2 entries, dest has 1 slot -> copies 1 entry.
+        let copied = extract_player_state_batch_entries(&full_bytes, 2, &mut one_slot).unwrap();
+        assert_eq!(copied, 1);
+        assert_eq!(one_slot[0].player_id, 1);
     }
 }
