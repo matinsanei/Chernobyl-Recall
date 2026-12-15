@@ -8,4 +8,5 @@ pub mod models;
 pub mod moderation;
 pub mod orchestrator;
 pub mod store;
+pub mod storm_zone;
 pub mod tickets;
