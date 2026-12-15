@@ -1,4 +1,5 @@
 pub mod agones;
+pub mod anomaly_field;
 pub mod anticheat;
 pub mod api;
 pub mod chat;
