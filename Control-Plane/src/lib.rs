@@ -7,5 +7,6 @@ pub mod matchmaker;
 pub mod models;
 pub mod moderation;
 pub mod orchestrator;
+pub mod player_name_table;
 pub mod store;
 pub mod tickets;
