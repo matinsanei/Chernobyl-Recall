@@ -1,6 +1,7 @@
 pub mod agones;
 pub mod anticheat;
 pub mod api;
+pub mod artifact_belt;
 pub mod chat;
 pub mod lobby;
 pub mod matchmaker;
