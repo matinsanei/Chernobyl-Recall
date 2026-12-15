@@ -145,8 +145,16 @@ impl RecoilState {
 
         self.pitch_rad = next_pitch as f32;
         self.yaw_rad = next_yaw as f32;
-        self.bloom_rad = next_bloom as f32;
         self.base_spread_rad = base_spread as f32;
+        let mut bloom = next_bloom as f32;
+        while bloom > 0.0 {
+            let total_spread = self.base_spread_rad + bloom;
+            if total_spread.is_finite() && total_spread <= profile.max_spread_rad {
+                break;
+            }
+            bloom = f32::from_bits(bloom.to_bits() - 1);
+        }
+        self.bloom_rad = bloom;
         self.shot_count = self.shot_count.saturating_add(1);
 
         Ok(RecoilSample {
@@ -335,5 +343,39 @@ mod tests {
         assert_eq!(state.current_spread_rad(), 0.0);
         assert!(cloned.pitch_rad > 0.0);
         assert_eq!(cloned.shot_count, 1);
+    }
+
+    #[test]
+    fn spread_clamping_handles_f32_one_ulp_rounding() {
+        let profile = WeaponRecoilProfile {
+            base_spread_rad: f32::from_bits(0x3b58053c),
+            bloom_per_shot_rad: f32::from_bits(0x3ca4d067),
+            max_spread_rad: f32::from_bits(0x3ca4d067),
+            ..WeaponRecoilProfile::default()
+        };
+        let mut state = RecoilState::default();
+        let sample = state.on_shot(&profile, false, false).unwrap();
+
+        assert!(sample.spread_rad.is_finite());
+        assert!(sample.spread_rad <= profile.max_spread_rad);
+        assert_eq!(state.current_spread_rad(), sample.spread_rad);
+        assert!(state.current_spread_rad() <= profile.max_spread_rad);
+    }
+
+    #[test]
+    fn spread_clamping_handles_f32_max_overflow() {
+        let profile = WeaponRecoilProfile {
+            base_spread_rad: f32::from_bits(0x7efffffb),
+            bloom_per_shot_rad: f32::MAX,
+            max_spread_rad: f32::MAX,
+            ..WeaponRecoilProfile::default()
+        };
+        let mut state = RecoilState::default();
+        let sample = state.on_shot(&profile, false, false).unwrap();
+
+        assert!(sample.spread_rad.is_finite());
+        assert!(sample.spread_rad <= profile.max_spread_rad);
+        assert_eq!(state.current_spread_rad(), sample.spread_rad);
+        assert!(state.current_spread_rad() <= profile.max_spread_rad);
     }
 }
