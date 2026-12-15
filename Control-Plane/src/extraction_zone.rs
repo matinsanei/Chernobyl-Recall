@@ -106,6 +106,7 @@ pub struct ExtractionZoneFsm {
     config: ExtractionConfig,
     state: ExtractionState,
     hold_progress_ms: u32,
+    decay_remainder_hundredths: u8,
     open_elapsed_ms: u32,
     contested: bool,
 }
@@ -118,6 +119,7 @@ impl ExtractionZoneFsm {
             config,
             state: ExtractionState::Dormant,
             hold_progress_ms: 0,
+            decay_remainder_hundredths: 0,
             open_elapsed_ms: 0,
             contested: false,
         }
@@ -180,6 +182,7 @@ impl ExtractionZoneFsm {
             ExtractionState::Dormant | ExtractionState::Open | ExtractionState::Extracting => {
                 self.state = ExtractionState::Cancelled;
                 self.hold_progress_ms = 0;
+                self.decay_remainder_hundredths = 0;
                 self.contested = false;
                 true
             }
@@ -191,6 +194,7 @@ impl ExtractionZoneFsm {
     pub fn reset(&mut self) {
         self.state = ExtractionState::Dormant;
         self.hold_progress_ms = 0;
+        self.decay_remainder_hundredths = 0;
         self.open_elapsed_ms = 0;
         self.contested = false;
     }
@@ -199,8 +203,26 @@ impl ExtractionZoneFsm {
     pub fn reopen(&mut self) {
         self.state = ExtractionState::Open;
         self.hold_progress_ms = 0;
+        self.decay_remainder_hundredths = 0;
         self.open_elapsed_ms = 0;
         self.contested = false;
+    }
+
+    fn apply_decay(&mut self, effective_dt: u32, decay_pct: u8) {
+        if self.hold_progress_ms == 0 {
+            self.decay_remainder_hundredths = 0;
+            return;
+        }
+        if decay_pct == 0 {
+            return;
+        }
+        let pct = u64::from(decay_pct.min(100));
+        let total_hundredths =
+            u64::from(self.decay_remainder_hundredths) + u64::from(effective_dt) * pct;
+        let decay = (total_hundredths / 100) as u32;
+        let rem = (total_hundredths % 100) as u8;
+        self.hold_progress_ms = self.hold_progress_ms.saturating_sub(decay);
+        self.decay_remainder_hundredths = if self.hold_progress_ms == 0 { 0 } else { rem };
     }
 
     /// Advances the FSM deterministically by `dt_ms` milliseconds.
@@ -228,6 +250,7 @@ impl ExtractionZoneFsm {
 
         if occupants_inside > 0 && !contested {
             self.contested = false;
+            self.decay_remainder_hundredths = 0;
             self.hold_progress_ms = self
                 .hold_progress_ms
                 .saturating_add(effective_dt)
@@ -240,23 +263,20 @@ impl ExtractionZoneFsm {
             self.state = ExtractionState::Extracting;
         } else if contested {
             self.contested = true;
-            let pct = u64::from(self.config.contest_decay_pct.min(100));
-            let decay = ((u64::from(effective_dt) * pct) / 100) as u32;
-            self.hold_progress_ms = self.hold_progress_ms.saturating_sub(decay);
+            self.apply_decay(effective_dt, self.config.contest_decay_pct);
             if self.hold_progress_ms == 0 {
                 self.state = ExtractionState::Open;
             }
         } else {
             self.contested = false;
-            let pct = u64::from(self.config.empty_decay_pct.min(100));
-            let decay = ((u64::from(effective_dt) * pct) / 100) as u32;
-            self.hold_progress_ms = self.hold_progress_ms.saturating_sub(decay);
+            self.apply_decay(effective_dt, self.config.empty_decay_pct);
             self.state = ExtractionState::Open;
         }
 
         if expired {
             self.state = ExtractionState::Cancelled;
             self.hold_progress_ms = 0;
+            self.decay_remainder_hundredths = 0;
             self.contested = false;
         }
 
@@ -464,5 +484,89 @@ mod tests {
         assert_eq!(fsm.hold_progress_ms(), 0);
         assert_eq!(fsm.open_elapsed_ms(), 0);
         assert!(!fsm.is_contested());
+    }
+
+    #[test]
+    fn empty_fractional_decay_accumulates_across_short_ticks() {
+        let cfg = ExtractionConfig {
+            required_hold_ms: 10_000,
+            empty_decay_pct: 1,
+            ..Default::default()
+        };
+
+        let mut short_ticks = sample_fsm(cfg);
+        short_ticks.activate();
+        short_ticks.step_ms(5_000, 1, false);
+        for _ in 0..100 {
+            short_ticks.step_ms(16, 0, false);
+        }
+
+        let mut single_tick = sample_fsm(cfg);
+        single_tick.activate();
+        single_tick.step_ms(5_000, 1, false);
+        single_tick.step_ms(1_600, 0, false);
+
+        assert_eq!(short_ticks.hold_progress_ms(), 4_984);
+        assert_eq!(
+            short_ticks.hold_progress_ms(),
+            single_tick.hold_progress_ms()
+        );
+    }
+
+    #[test]
+    fn contested_fractional_decay_accumulates_across_short_ticks() {
+        let cfg = ExtractionConfig {
+            required_hold_ms: 10_000,
+            contest_decay_pct: 1,
+            ..Default::default()
+        };
+
+        let mut short_ticks = sample_fsm(cfg);
+        short_ticks.activate();
+        short_ticks.step_ms(5_000, 1, false);
+        for _ in 0..100 {
+            short_ticks.step_ms(16, 1, true);
+        }
+
+        let mut single_tick = sample_fsm(cfg);
+        single_tick.activate();
+        single_tick.step_ms(5_000, 1, false);
+        single_tick.step_ms(1_600, 1, true);
+
+        assert_eq!(short_ticks.hold_progress_ms(), 4_984);
+        assert_eq!(
+            short_ticks.hold_progress_ms(),
+            single_tick.hold_progress_ms()
+        );
+    }
+
+    #[test]
+    fn reset_and_reopen_clear_fractional_decay_state() {
+        let cfg = ExtractionConfig {
+            required_hold_ms: 10_000,
+            empty_decay_pct: 1,
+            ..Default::default()
+        };
+
+        let mut fsm = sample_fsm(cfg);
+        fsm.activate();
+        fsm.step_ms(1_000, 1, false);
+        // Accumulate 90 hundredths (0.9ms) of fractional decay without crossing 1ms
+        fsm.step_ms(90, 0, false);
+        assert_eq!(fsm.hold_progress_ms(), 1_000);
+
+        fsm.reopen();
+        fsm.step_ms(1_000, 1, false);
+        // Another 20 hundredths (0.2ms) must NOT combine with pre-reopen 90 hundredths
+        fsm.step_ms(20, 0, false);
+        assert_eq!(fsm.hold_progress_ms(), 1_000);
+
+        // Repeat for reset()
+        fsm.step_ms(90, 0, false);
+        fsm.reset();
+        fsm.activate();
+        fsm.step_ms(1_000, 1, false);
+        fsm.step_ms(20, 0, false);
+        assert_eq!(fsm.hold_progress_ms(), 1_000);
     }
 }
