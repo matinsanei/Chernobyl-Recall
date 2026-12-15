@@ -1,5 +1,6 @@
 pub mod agones;
 pub mod anticheat;
+pub mod aoi_delta;
 pub mod api;
 pub mod chat;
 pub mod lobby;
