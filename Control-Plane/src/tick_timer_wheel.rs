@@ -299,6 +299,8 @@ impl<T> TickTimerWheel<T> {
                 })) {
                     if first_panic.is_none() {
                         first_panic = Some(err);
+                    } else {
+                        std::mem::forget(err);
                     }
                 }
             }
@@ -524,40 +526,93 @@ mod tests {
 
     #[test]
     fn clear_updates_bookkeeping_before_dropping_panicking_payload() {
-        struct PanicOnDrop(bool);
-        impl Drop for PanicOnDrop {
+        struct PanicPayloadDrop;
+        impl Drop for PanicPayloadDrop {
             fn drop(&mut self) {
-                if self.0 {
-                    panic!("intentional drop panic");
+                panic!("secondary panic payload drop panic");
+            }
+        }
+
+        enum DropBehavior {
+            NoPanic,
+            SimplePanic,
+            PanicWithPanickingPayload,
+            TrackDrop(Arc<AtomicUsize>),
+        }
+
+        struct TestPayload(DropBehavior);
+        impl Drop for TestPayload {
+            fn drop(&mut self) {
+                match &self.0 {
+                    DropBehavior::NoPanic => {}
+                    DropBehavior::SimplePanic => panic!("first intentional drop panic"),
+                    DropBehavior::PanicWithPanickingPayload => {
+                        std::panic::panic_any(PanicPayloadDrop);
+                    }
+                    DropBehavior::TrackDrop(counter) => {
+                        counter.fetch_add(1, Ordering::SeqCst);
+                    }
                 }
             }
         }
 
-        let mut wheel = TickTimerWheel::with_capacity(8, 2);
-        let h_old_0 = wheel.schedule(2, PanicOnDrop(true)).unwrap();
-        let h_old_1 = wheel.schedule(4, PanicOnDrop(true)).unwrap();
-        assert!(wheel.schedule(1, PanicOnDrop(false)).is_none());
+        let slot2_drops = Arc::new(AtomicUsize::new(0));
+        let mut wheel = TickTimerWheel::with_capacity(8, 3);
+        let h_old_0 = wheel
+            .schedule(2, TestPayload(DropBehavior::SimplePanic))
+            .unwrap();
+        let h_old_1 = wheel
+            .schedule(4, TestPayload(DropBehavior::PanicWithPanickingPayload))
+            .unwrap();
+        let h_old_2 = wheel
+            .schedule(
+                6,
+                TestPayload(DropBehavior::TrackDrop(Arc::clone(&slot2_drops))),
+            )
+            .unwrap();
+        assert!(wheel
+            .schedule(1, TestPayload(DropBehavior::NoPanic))
+            .is_none());
 
         let res = catch_unwind(AssertUnwindSafe(|| {
             wheel.clear();
         }));
-        assert!(res.is_err());
+        let err = res.expect_err("clear() must resume the first panic");
+        assert_eq!(
+            err.downcast_ref::<&str>(),
+            Some(&"first intentional drop panic")
+        );
+        assert_eq!(
+            slot2_drops.load(Ordering::SeqCst),
+            1,
+            "all remaining slots must be cleared even if a secondary panic payload panics on drop"
+        );
         assert_eq!(wheel.len(), 0);
         assert!(wheel.is_empty());
-        assert_eq!(wheel.capacity(), 2);
+        assert_eq!(wheel.capacity(), 3);
         assert!(!wheel.cancel(h_old_0));
         assert!(!wheel.cancel(h_old_1));
+        assert!(!wheel.cancel(h_old_2));
 
         let h0 = wheel
-            .schedule(1, PanicOnDrop(false))
+            .schedule(1, TestPayload(DropBehavior::NoPanic))
             .expect("slot 0 must be reusable after clear panic");
         let h1 = wheel
-            .schedule(2, PanicOnDrop(false))
+            .schedule(2, TestPayload(DropBehavior::NoPanic))
             .expect("slot 1 must be reusable after clear panic");
+        let h2 = wheel
+            .schedule(3, TestPayload(DropBehavior::NoPanic))
+            .expect("slot 2 must be reusable after clear panic");
         assert_ne!(h0.slot_index(), h1.slot_index());
-        assert_eq!(wheel.len(), 2);
-        assert!(wheel.schedule(1, PanicOnDrop(false)).is_none());
+        assert_ne!(h1.slot_index(), h2.slot_index());
+        assert_ne!(h0.slot_index(), h2.slot_index());
+        assert_eq!(wheel.len(), 3);
+        assert!(wheel
+            .schedule(1, TestPayload(DropBehavior::NoPanic))
+            .is_none());
 
+        wheel.advance_tick();
+        assert!(wheel.pop_due().is_some());
         wheel.advance_tick();
         assert!(wheel.pop_due().is_some());
         wheel.advance_tick();
