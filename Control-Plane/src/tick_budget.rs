@@ -209,7 +209,9 @@ impl TickBudgetTracker {
 
     /// Records elapsed time for `phase` from the previous cursor up to `now_ns`.
     ///
-    /// Clamps backward or zero timestamps safely to `0` ns without moving the cursor backward.
+    /// May be mixed with [`Self::record_phase_duration`] within an active tick; both advance the
+    /// phase cursor so elapsed time is not double-counted. Clamps backward or zero timestamps
+    /// safely to `0` ns without moving the cursor backward.
     pub fn record_phase_until(&mut self, phase: TickPhase, now_ns: u64) -> u64 {
         if !self.tick_active {
             return 0;
@@ -225,8 +227,16 @@ impl TickBudgetTracker {
     }
 
     /// Directly accumulates an externally measured `duration_ns` into `phase`.
+    ///
+    /// When called during an active tick (between [`Self::begin_tick`] and [`Self::end_tick`]),
+    /// this also advances the internal phase cursor by `duration_ns` (saturating) so mixing
+    /// [`Self::record_phase_until`] and `record_phase_duration` within the same tick does not
+    /// double-count elapsed time.
     pub fn record_phase_duration(&mut self, phase: TickPhase, duration_ns: u64) {
         self.current_phases.add_phase(phase, duration_ns);
+        if self.tick_active {
+            self.phase_cursor_ns = self.phase_cursor_ns.saturating_add(duration_ns);
+        }
     }
 
     /// Completes the active tick at monotonic timestamp `now_ns` and updates tracker metrics.
@@ -466,6 +476,23 @@ mod tests {
 
         assert_eq!(report.total_ns, 3_000_000);
         assert_eq!(report.phases.dominant_phase(), Some(TickPhase::Egress));
+    }
+
+    #[test]
+    fn mixed_phase_until_and_duration_does_not_double_count() {
+        let mut tracker = TickBudgetTracker::with_budget_ns(45);
+        tracker.begin_tick(0);
+
+        assert_eq!(tracker.record_phase_until(TickPhase::Ingress, 10), 10);
+        tracker.record_phase_duration(TickPhase::Simulation, 20);
+        assert_eq!(tracker.record_phase_until(TickPhase::Egress, 40), 10);
+        let report = tracker.end_tick(40);
+
+        assert_eq!(report.phases.ingress, 10);
+        assert_eq!(report.phases.simulation, 20);
+        assert_eq!(report.phases.egress, 10);
+        assert_eq!(report.total_ns, 40);
+        assert!(!report.overrun);
     }
 
     #[test]
