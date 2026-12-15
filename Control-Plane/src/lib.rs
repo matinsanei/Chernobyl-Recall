@@ -9,3 +9,4 @@ pub mod moderation;
 pub mod orchestrator;
 pub mod store;
 pub mod tickets;
+pub mod udp_batch_scheduler;
