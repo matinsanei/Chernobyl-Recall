@@ -12,7 +12,7 @@ pub struct EntityHandle {
 }
 
 /// Fixed-capacity generational freelist backed by pre-allocated `Vec`s.
-#[derive(Debug, Clone)]
+#[derive(Debug)]
 pub struct EntityFreelist {
     generations: Vec<u32>,
     free_stack: Vec<u32>,
@@ -118,6 +118,19 @@ impl EntityFreelist {
             *word |= bit;
         } else {
             *word &= !bit;
+        }
+    }
+}
+
+impl Clone for EntityFreelist {
+    fn clone(&self) -> Self {
+        let mut free_stack = Vec::with_capacity(self.capacity());
+        free_stack.extend_from_slice(&self.free_stack);
+        Self {
+            generations: self.generations.clone(),
+            free_stack,
+            alive: self.alive.clone(),
+            active_count: self.active_count,
         }
     }
 }
@@ -262,5 +275,52 @@ mod tests {
         assert_eq!(DEFAULT_ENTITY_CAPACITY, 4096);
         assert_eq!(freelist.capacity(), DEFAULT_ENTITY_CAPACITY);
         assert_eq!(freelist.available(), DEFAULT_ENTITY_CAPACITY);
+    }
+
+    #[test]
+    fn clone_preserves_free_stack_capacity_and_zero_reallocation() {
+        // Fully occupied freelist: derived Clone would give free_stack capacity 0.
+        let mut full = EntityFreelist::new(8);
+        let mut full_handles = Vec::with_capacity(8);
+        for _ in 0..8 {
+            full_handles.push(full.allocate().expect("slot should be available"));
+        }
+        assert_eq!(full.available(), 0);
+
+        let mut full_clone = full.clone();
+        assert_eq!(full_clone.capacity(), 8);
+        assert_eq!(full_clone.len(), 8);
+        assert_eq!(full_clone.available(), 0);
+        assert!(full_clone.free_stack.capacity() >= full_clone.capacity());
+        let full_stack_ptr = full_clone.free_stack.as_ptr();
+        let full_stack_cap = full_clone.free_stack.capacity();
+
+        for h in full_handles {
+            assert!(full_clone.free(h));
+        }
+        assert_eq!(full_clone.free_stack.as_ptr(), full_stack_ptr);
+        assert_eq!(full_clone.free_stack.capacity(), full_stack_cap);
+        assert_eq!(full_clone.available(), 8);
+
+        // Partially occupied freelist: free_stack has 3 items, 5 live handles.
+        let mut partial = EntityFreelist::new(8);
+        let mut partial_handles = Vec::with_capacity(5);
+        for _ in 0..5 {
+            partial_handles.push(partial.allocate().expect("slot should be available"));
+        }
+        let mut partial_clone = partial.clone();
+        assert_eq!(partial_clone.len(), 5);
+        assert_eq!(partial_clone.available(), 3);
+        assert_eq!(partial_clone.free_stack, partial.free_stack);
+        assert!(partial_clone.free_stack.capacity() >= partial_clone.capacity());
+        let partial_stack_ptr = partial_clone.free_stack.as_ptr();
+        let partial_stack_cap = partial_clone.free_stack.capacity();
+
+        for h in partial_handles {
+            assert!(partial_clone.free(h));
+        }
+        assert_eq!(partial_clone.free_stack.as_ptr(), partial_stack_ptr);
+        assert_eq!(partial_clone.free_stack.capacity(), partial_stack_cap);
+        assert_eq!(partial_clone.available(), 8);
     }
 }
