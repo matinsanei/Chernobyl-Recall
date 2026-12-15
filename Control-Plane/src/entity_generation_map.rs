@@ -128,14 +128,14 @@ impl<T> EntityGenerationMap<T> {
     /// Removes all entities and invalidates all outstanding handles without
     /// freeing pre-allocated capacity.
     pub fn clear(&mut self) {
-        self.free_list.clear();
         for (index, slot) in self.slots.iter_mut().enumerate().rev() {
-            if slot.value.take().is_some() {
+            if let Some(val) = slot.value.take() {
                 slot.generation = slot.generation.wrapping_add(1);
+                self.free_list.push(index);
+                self.len -= 1;
+                drop(val);
             }
-            self.free_list.push(index);
         }
-        self.len = 0;
     }
 
     /// Iterates over all live `(EntityHandle, &T)` pairs without allocating.
@@ -351,5 +351,69 @@ mod tests {
 
         let collected: Vec<(EntityHandle, u32)> = map.iter().map(|(h, v)| (h, *v)).collect();
         assert_eq!(collected, vec![(h0, 10), (h2, 30)]);
+    }
+
+    #[test]
+    fn clear_drop_panic_preserves_bookkeeping_and_invalidates_handle() {
+        use std::panic::{catch_unwind, AssertUnwindSafe};
+        use std::sync::atomic::{AtomicBool, Ordering};
+        use std::sync::Arc;
+
+        struct PanicOnDrop {
+            should_panic: Arc<AtomicBool>,
+            id: u32,
+        }
+
+        impl Drop for PanicOnDrop {
+            fn drop(&mut self) {
+                if self.should_panic.load(Ordering::SeqCst) {
+                    panic!("intentional drop panic for id {}", self.id);
+                }
+            }
+        }
+
+        let flag = Arc::new(AtomicBool::new(true));
+        let mut map = EntityGenerationMap::with_capacity(2);
+        let h0 = map
+            .insert(PanicOnDrop {
+                should_panic: Arc::new(AtomicBool::new(false)),
+                id: 0,
+            })
+            .unwrap();
+        let h1 = map
+            .insert(PanicOnDrop {
+                should_panic: Arc::clone(&flag),
+                id: 1,
+            })
+            .unwrap();
+
+        let res = catch_unwind(AssertUnwindSafe(|| {
+            map.clear();
+        }));
+        assert!(res.is_err(), "expected PanicOnDrop to panic during clear()");
+
+        flag.store(false, Ordering::SeqCst);
+
+        assert!(map.get(h1).is_none(), "panicked slot handle must be stale");
+        assert_eq!(map.len(), 1);
+        assert!(
+            map.get(h0).is_some(),
+            "unvisited slot h0 must still be live"
+        );
+
+        let h_new = map
+            .insert(PanicOnDrop {
+                should_panic: Arc::new(AtomicBool::new(false)),
+                id: 2,
+            })
+            .expect("freed slot must be reusable after drop panic");
+        assert_eq!(h_new.index(), h1.index());
+        assert_ne!(h_new.generation(), h1.generation());
+        assert!(
+            map.get(h1).is_none(),
+            "old handle h1 must not alias newly inserted entity"
+        );
+        assert_eq!(map.get(h_new).unwrap().id, 2);
+        assert_eq!(map.len(), 2);
     }
 }
