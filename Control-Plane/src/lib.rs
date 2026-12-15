@@ -3,6 +3,7 @@ pub mod anticheat;
 pub mod api;
 pub mod chat;
 pub mod lobby;
+pub mod match_phase;
 pub mod matchmaker;
 pub mod models;
 pub mod moderation;
