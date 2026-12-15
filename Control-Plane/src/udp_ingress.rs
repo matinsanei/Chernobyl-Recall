@@ -7,6 +7,11 @@ pub const MAX_INGRESS_BATCH: usize = 64;
 /// Maximum un-truncated payload size (in bytes) per inbound UDP datagram.
 pub const MAX_INGRESS_PACKET_BYTES: usize = 1200;
 
+/// Maximum theoretical IPv4 UDP payload size (65,535 - 20 IPv4 header - 8 UDP header).
+/// Receiving into a pre-allocated buffer of this size prevents `WSAEMSGSIZE` errors
+/// on Windows when oversized datagrams arrive, while avoiding per-tick allocations.
+const MAX_UDP_DATAGRAM_BYTES: usize = 65_507;
+
 /// Borrowed view of a single received UDP datagram inside [`UdpIngressBatch`].
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct IngressDatagram<'a> {
@@ -28,9 +33,7 @@ pub struct DrainOutcome {
 
 #[derive(Clone)]
 struct IngressSlot {
-    // One extra sentinel byte lets us detect datagrams larger than MAX_INGRESS_PACKET_BYTES
-    // without OS-specific MSG_TRUNC flags or extra syscalls.
-    buf: [u8; MAX_INGRESS_PACKET_BYTES + 1],
+    buf: [u8; MAX_INGRESS_PACKET_BYTES],
     len: usize,
     peer: SocketAddr,
     truncated: bool,
@@ -39,7 +42,7 @@ struct IngressSlot {
 impl Default for IngressSlot {
     fn default() -> Self {
         Self {
-            buf: [0u8; MAX_INGRESS_PACKET_BYTES + 1],
+            buf: [0u8; MAX_INGRESS_PACKET_BYTES],
             len: 0,
             peer: SocketAddr::new(IpAddr::V4(Ipv4Addr::UNSPECIFIED), 0),
             truncated: false,
@@ -50,6 +53,7 @@ impl Default for IngressSlot {
 /// Pre-allocated, zero-allocation-per-tick inbound UDP datagram batch buffer.
 pub struct UdpIngressBatch {
     slots: Vec<IngressSlot>,
+    scratch: Vec<u8>,
     count: usize,
 }
 
@@ -65,7 +69,9 @@ impl UdpIngressBatch {
         Self::with_capacity(MAX_INGRESS_BATCH)
     }
 
-    /// Allocates a batch buffer with `capacity` pre-allocated datagram slots.
+    /// Allocates a batch buffer with `capacity` pre-allocated datagram slots
+    /// and a single pre-allocated 65,507-byte scratch buffer for cross-platform
+    /// oversized datagram reception.
     ///
     /// # Panics
     /// Panics if `capacity == 0`.
@@ -73,6 +79,7 @@ impl UdpIngressBatch {
         assert!(capacity > 0, "UdpIngressBatch capacity must be > 0");
         Self {
             slots: vec![IngressSlot::default(); capacity],
+            scratch: vec![0u8; MAX_UDP_DATAGRAM_BYTES],
             count: 0,
         }
     }
@@ -124,6 +131,16 @@ impl UdpIngressBatch {
         self.slots.get(index).map(|slot| slot.buf.as_ptr())
     }
 
+    /// Returns the raw pointer to the pre-allocated scratch buffer (useful for pointer-stability checks).
+    pub fn scratch_buffer_ptr(&self) -> *const u8 {
+        self.scratch.as_ptr()
+    }
+
+    /// Returns the capacity (in bytes) of the pre-allocated scratch buffer.
+    pub fn scratch_capacity(&self) -> usize {
+        self.scratch.capacity()
+    }
+
     /// Drains up to `capacity() - len()` datagrams from a non-blocking `std::net::UdpSocket`.
     pub fn drain_nonblocking(&mut self, socket: &std::net::UdpSocket) -> io::Result<DrainOutcome> {
         self.drain_with(|buf| socket.recv_from(buf))
@@ -144,16 +161,15 @@ impl UdpIngressBatch {
         let mut outcome = DrainOutcome::default();
 
         while self.count < self.slots.len() {
-            let slot = &mut self.slots[self.count];
-            match recv_fn(&mut slot.buf) {
-                Ok((n, peer)) => {
-                    if n > MAX_INGRESS_PACKET_BYTES {
-                        slot.len = MAX_INGRESS_PACKET_BYTES;
-                        slot.truncated = true;
+            match recv_fn(&mut self.scratch) {
+                Ok((len, peer)) => {
+                    let copy_len = len.min(MAX_INGRESS_PACKET_BYTES);
+                    let slot = &mut self.slots[self.count];
+                    slot.buf[..copy_len].copy_from_slice(&self.scratch[..copy_len]);
+                    slot.len = copy_len;
+                    slot.truncated = len > MAX_INGRESS_PACKET_BYTES;
+                    if slot.truncated {
                         outcome.truncated += 1;
-                    } else {
-                        slot.len = n;
-                        slot.truncated = false;
                     }
                     slot.peer = peer;
                     self.count += 1;
@@ -288,7 +304,7 @@ mod tests {
         let exact = vec![0xABu8; MAX_INGRESS_PACKET_BYTES];
         tx.send_to(&exact, rx_addr).expect("send exact");
         // Oversized datagram
-        let oversized = vec![0xCDu8; MAX_INGRESS_PACKET_BYTES + 128];
+        let oversized = vec![0xCDu8; MAX_INGRESS_PACKET_BYTES + 2048];
         tx.send_to(&oversized, rx_addr).expect("send oversized");
 
         let mut batch = UdpIngressBatch::new();
@@ -307,11 +323,11 @@ mod tests {
         assert!(!d0.truncated);
 
         let d1 = batch.get(1).expect("d1");
-        assert_eq!(d1.payload.len(), MAX_INGRESS_PACKET_BYTES);
+        assert_eq!(d1.payload, exact.as_slice());
         assert!(!d1.truncated);
 
         let d2 = batch.get(2).expect("d2");
-        assert_eq!(d2.payload.len(), MAX_INGRESS_PACKET_BYTES);
+        assert_eq!(d2.payload, &oversized[..MAX_INGRESS_PACKET_BYTES]);
         assert!(d2.truncated);
     }
 
@@ -324,14 +340,25 @@ mod tests {
         let mut batch = UdpIngressBatch::with_capacity(8);
         let initial_cap = batch.capacity();
         let initial_ptr = batch.slot_buffer_ptr(0).expect("slot 0 ptr");
+        let initial_scratch_cap = batch.scratch_capacity();
+        let initial_scratch_ptr = batch.scratch_buffer_ptr();
+        assert_eq!(initial_scratch_cap, MAX_UDP_DATAGRAM_BYTES);
 
         for tick in 0..100u8 {
             batch.clear();
-            tx.send_to(&[tick; 32], rx_addr).expect("send");
+            let payload_len = if tick % 10 == 0 {
+                MAX_INGRESS_PACKET_BYTES + 512
+            } else {
+                32
+            };
+            let payload = vec![tick; payload_len];
+            tx.send_to(&payload, rx_addr).expect("send");
             let outcome = batch.drain_nonblocking(&rx).expect("drain");
             assert_eq!(outcome.received, 1);
             assert_eq!(batch.capacity(), initial_cap);
             assert_eq!(batch.slot_buffer_ptr(0).expect("slot 0 ptr"), initial_ptr);
+            assert_eq!(batch.scratch_capacity(), initial_scratch_cap);
+            assert_eq!(batch.scratch_buffer_ptr(), initial_scratch_ptr);
         }
     }
 
@@ -348,14 +375,28 @@ mod tests {
         tx.send_to(b"hello-tokio", rx_addr)
             .await
             .expect("send tokio");
-        // Ensure packet is queued in loopback before nonblocking drain
+        let oversized = vec![0xEFu8; MAX_INGRESS_PACKET_BYTES + 1024];
+        tx.send_to(&oversized, rx_addr)
+            .await
+            .expect("send tokio oversized");
+        // Ensure packets are queued in loopback before nonblocking drain
         tokio::task::yield_now().await;
 
         let mut batch = UdpIngressBatch::new();
         let outcome = batch
             .drain_tokio_nonblocking(&rx)
             .expect("drain tokio socket");
-        assert_eq!(outcome.received, 1);
-        assert_eq!(batch.get(0).expect("dgram").payload, b"hello-tokio");
+        assert_eq!(
+            outcome,
+            DrainOutcome {
+                received: 2,
+                truncated: 1,
+                batch_full: false,
+            }
+        );
+        assert_eq!(batch.get(0).expect("dgram 0").payload, b"hello-tokio");
+        let d1 = batch.get(1).expect("dgram 1");
+        assert_eq!(d1.payload, &oversized[..MAX_INGRESS_PACKET_BYTES]);
+        assert!(d1.truncated);
     }
 }
