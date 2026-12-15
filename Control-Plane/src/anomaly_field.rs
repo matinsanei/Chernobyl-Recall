@@ -176,14 +176,14 @@ impl AnomalyField {
         let mut remaining = dt_ms % total_cycle;
         // At most 8 phase transitions can occur within a single reduced cycle.
         for _ in 0..8 {
-            if remaining == 0 {
-                break;
-            }
             let phase_dur = u64::from(self.current_phase_duration_ms());
             if phase_dur == 0 {
                 self.advance_state();
                 self.state_elapsed_ms = 0;
                 continue;
+            }
+            if remaining == 0 {
+                break;
             }
 
             let elapsed = u64::from(self.state_elapsed_ms);
@@ -312,33 +312,38 @@ impl AnomalyFieldRegistry {
             return AnomalySample::default();
         }
 
+        let x = f64::from(x_m);
+        let y = f64::from(y_m);
+        let z = f64::from(z_m);
+
         let mut sample = AnomalySample::default();
         for field in &self.fields {
             if field.state != AnomalyState::Triggered {
                 continue;
             }
 
-            let dx = x_m - field.x_m;
-            let dy = y_m - field.y_m;
-            let dz = z_m - field.z_m;
+            let dx = x - f64::from(field.x_m);
+            let dy = y - f64::from(field.y_m);
+            let dz = z - f64::from(field.z_m);
+            let radius = f64::from(field.radius_m);
             let dist_sq = dx * dx + dy * dy + dz * dz;
-            let radius_sq = field.radius_m * field.radius_m;
+            let radius_sq = radius * radius;
             if dist_sq >= radius_sq {
                 continue;
             }
 
             let dist = dist_sq.sqrt();
-            let falloff = (1.0 - dist / field.radius_m).clamp(0.0, 1.0);
+            let falloff = (1.0 - dist / radius).clamp(0.0, 1.0);
             let (base_damage, base_radiation, base_impulse) = field.kind.base_effects();
 
-            sample.damage += base_damage * falloff;
-            sample.radiation += base_radiation * falloff;
+            sample.damage += (f64::from(base_damage) * falloff) as f32;
+            sample.radiation += (f64::from(base_radiation) * falloff) as f32;
             if dist > 1e-5 {
                 let inv_dist = 1.0 / dist;
-                let scaled_impulse = base_impulse * falloff;
-                sample.impulse_x += dx * inv_dist * scaled_impulse;
-                sample.impulse_y += dy * inv_dist * scaled_impulse;
-                sample.impulse_z += dz * inv_dist * scaled_impulse;
+                let scaled_impulse = f64::from(base_impulse) * falloff;
+                sample.impulse_x += (dx * inv_dist * scaled_impulse) as f32;
+                sample.impulse_y += (dy * inv_dist * scaled_impulse) as f32;
+                sample.impulse_z += (dz * inv_dist * scaled_impulse) as f32;
             }
             sample.active_hits = sample.active_hits.saturating_add(1);
         }
@@ -609,5 +614,79 @@ mod tests {
             reg.register_field_with_timing(AnomalyKind::Electro, 0.0, 0.0, 0.0, 5.0, zero_timing),
             Err(AnomalyRegistryError::InvalidTiming)
         );
+    }
+
+    #[test]
+    fn test_zero_duration_armed_phase_and_zero_remainder_step() {
+        let mut reg = AnomalyFieldRegistry::new(4);
+        let timing = AnomalyTiming {
+            idle_ms: 1,
+            armed_ms: 0,
+            triggered_ms: 1,
+            cooldown_ms: 1,
+        };
+        reg.register_field_with_timing(AnomalyKind::Electro, 0.0, 0.0, 0.0, 5.0, timing)
+            .expect("valid field");
+
+        // dt_ms == 0 must remain an explicit no-op.
+        reg.step_ms(0);
+        assert_eq!(reg.fields()[0].state, AnomalyState::Idle);
+
+        // Stepping 1ms from Idle (1ms) should skip Armed (0ms) and land in Triggered.
+        reg.step_ms(1);
+        assert_eq!(reg.fields()[0].state, AnomalyState::Triggered);
+        let sample = reg.sample_at(0.0, 0.0, 0.0);
+        assert_eq!(sample.active_hits, 1);
+        assert!((sample.damage - 45.0).abs() < 1e-4);
+
+        // Positive update whose cycle remainder is zero when starting on a 0ms phase.
+        let mut reg2 = AnomalyFieldRegistry::new(4);
+        let zero_idle_timing = AnomalyTiming {
+            idle_ms: 0,
+            armed_ms: 0,
+            triggered_ms: 1,
+            cooldown_ms: 1,
+        };
+        reg2.register_field_with_timing(AnomalyKind::Electro, 0.0, 0.0, 0.0, 5.0, zero_idle_timing)
+            .expect("valid field");
+
+        reg2.step_ms(0);
+        assert_eq!(reg2.fields()[0].state, AnomalyState::Idle);
+
+        reg2.step_ms(2);
+        assert_eq!(reg2.fields()[0].state, AnomalyState::Triggered);
+        assert_eq!(reg2.sample_at(0.0, 0.0, 0.0).active_hits, 1);
+    }
+
+    #[test]
+    fn test_sample_at_extreme_radii_f64_intermediates() {
+        let timing = AnomalyTiming {
+            idle_ms: 1,
+            armed_ms: 0,
+            triggered_ms: 100,
+            cooldown_ms: 1,
+        };
+
+        // Tiny radius 1e-23_f32: square underflows in f32 but succeeds in f64.
+        let mut tiny_reg = AnomalyFieldRegistry::new(2);
+        tiny_reg
+            .register_field_with_timing(AnomalyKind::Electro, 0.0, 0.0, 0.0, 1e-23_f32, timing)
+            .expect("valid tiny radius");
+        tiny_reg.step_ms(1);
+        assert_eq!(tiny_reg.fields()[0].state, AnomalyState::Triggered);
+        let tiny_hit = tiny_reg.sample_at(0.0, 0.0, 0.0);
+        assert_eq!(tiny_hit.active_hits, 1);
+        assert!((tiny_hit.damage - 45.0).abs() < 1e-4);
+
+        // Large radius 1e20_f32 and distance 5e19_f32: squares overflow in f32 but succeed in f64.
+        let mut large_reg = AnomalyFieldRegistry::new(2);
+        large_reg
+            .register_field_with_timing(AnomalyKind::Electro, 0.0, 0.0, 0.0, 1e20_f32, timing)
+            .expect("valid large radius");
+        large_reg.step_ms(1);
+        assert_eq!(large_reg.fields()[0].state, AnomalyState::Triggered);
+        let large_hit = large_reg.sample_at(5e19_f32, 0.0, 0.0);
+        assert_eq!(large_hit.active_hits, 1);
+        assert!((large_hit.damage - 22.5).abs() < 1e-3);
     }
 }
