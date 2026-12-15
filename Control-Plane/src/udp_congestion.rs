@@ -143,6 +143,21 @@ impl UdpCongestionWindow {
         }
     }
 
+    /// Retires `lost_bytes` from in-flight accounting without crediting them
+    /// as acknowledged (does not advance `cwnd_bytes` or `ca_bytes_acked`).
+    pub fn retire_lost(&mut self, lost_bytes: u64) {
+        self.in_flight_bytes = self.in_flight_bytes.saturating_sub(lost_bytes);
+    }
+
+    /// Retires `lost_bytes` from in-flight accounting and applies per-RTT
+    /// loss congestion control at `now_ns`. Newly declared lost bytes are
+    /// always retired even during the recovery cooldown, while repeated
+    /// `cwnd_bytes` reductions within the same RTT are suppressed.
+    pub fn on_loss_bytes(&mut self, lost_bytes: u64, now_ns: u64, rtt_ns: u64) {
+        self.retire_lost(lost_bytes);
+        self.on_loss(now_ns, rtt_ns);
+    }
+
     /// Handles packet loss at `now_ns` with a per-RTT recovery cooldown so
     /// burst losses within the same RTT halve `cwnd` at most once.
     /// Backward timestamps (`now_ns < last_clock_ns`) are safely ignored.
@@ -329,5 +344,68 @@ mod tests {
         // Same timestamp / within saturated recovery does not halve again.
         w.on_loss(u64::MAX, 1_000_000);
         assert_eq!(w.cwnd_bytes(), u64::MAX / 2);
+    }
+
+    #[test]
+    fn test_full_window_loss_retires_in_flight_without_cwnd_growth() {
+        let mut w = UdpCongestionWindow::default();
+        for _ in 0..10 {
+            assert!(w.can_send(DEFAULT_MSS_BYTES));
+            w.on_send(DEFAULT_MSS_BYTES);
+        }
+        assert_eq!(w.in_flight_bytes(), 12_000);
+        assert!(!w.can_send(DEFAULT_MSS_BYTES));
+
+        // All 10 packets are lost: cwnd halves to 6_000 and in_flight_bytes retires to 0.
+        w.on_loss_bytes(12_000, 100_000_000, 20_000_000);
+        assert_eq!(w.cwnd_bytes(), 6_000);
+        assert_eq!(w.ssthresh_bytes(), 6_000);
+        assert_eq!(w.in_flight_bytes(), 0);
+        assert_eq!(w.available_window(), 6_000);
+        assert!(w.can_send(DEFAULT_MSS_BYTES));
+    }
+
+    #[test]
+    fn test_cooldown_loss_retires_bytes_without_double_halving_cwnd() {
+        let mut w = UdpCongestionWindow::new(24_000, 64_000, 1_200);
+        let rtt = 20_000_000;
+        w.on_send(24_000);
+        assert!(!w.can_send(1_200));
+
+        // First loss at t = 100ms halves cwnd to 12_000 and retires 6_000 lost bytes.
+        w.on_loss_bytes(6_000, 100_000_000, rtt);
+        assert_eq!(w.cwnd_bytes(), 12_000);
+        assert_eq!(w.in_flight_bytes(), 18_000);
+        assert!(!w.can_send(1_200));
+
+        // Additional loss during cooldown at t = 110ms retires 12_000 bytes without halving cwnd again.
+        w.on_loss_bytes(12_000, 110_000_000, rtt);
+        assert_eq!(w.cwnd_bytes(), 12_000);
+        assert_eq!(w.in_flight_bytes(), 6_000);
+        assert_eq!(w.available_window(), 6_000);
+        assert!(w.can_send(1_200));
+    }
+
+    #[test]
+    fn test_retire_lost_preserves_remaining_outstanding_bytes() {
+        let mut w = UdpCongestionWindow::default();
+        w.on_send(6_000); // 5 * 1200
+
+        // 2 packets (2400 bytes) lost; 3 packets (3600 bytes) remain outstanding.
+        w.on_loss_bytes(2_400, 100_000_000, 20_000_000);
+        assert_eq!(w.cwnd_bytes(), 6_000);
+        assert_eq!(w.in_flight_bytes(), 3_600);
+        assert_eq!(w.available_window(), 2_400);
+        assert!(w.can_send(2_400));
+        assert!(!w.can_send(2_401));
+
+        // Direct retire_lost retires without growing cwnd or touching recovery,
+        // and saturates at 0 on underflow.
+        w.retire_lost(1_200);
+        assert_eq!(w.cwnd_bytes(), 6_000);
+        assert_eq!(w.in_flight_bytes(), 2_400);
+        w.retire_lost(10_000);
+        assert_eq!(w.in_flight_bytes(), 0);
+        assert_eq!(w.cwnd_bytes(), 6_000);
     }
 }
