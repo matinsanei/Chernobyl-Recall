@@ -42,15 +42,9 @@ impl BvhAabb {
     }
 
     #[inline]
-    fn intersect_ray(
-        &self,
-        origin: [f32; 3],
-        dir: [f32; 3],
-        inv_dir: [f32; 3],
-        max_dist: f32,
-    ) -> Option<f32> {
-        let mut tmin = 0.0f32;
-        let mut tmax = max_dist;
+    fn intersect_ray(&self, origin: [f32; 3], dir: [f32; 3], max_dist: f32) -> Option<f32> {
+        let mut tmin = 0.0f64;
+        let mut tmax = f64::from(max_dist);
 
         for axis in 0..3 {
             if dir[axis] == 0.0 {
@@ -58,9 +52,10 @@ impl BvhAabb {
                     return None;
                 }
             } else {
-                let inv = inv_dir[axis];
-                let t1 = (self.min[axis] - origin[axis]) * inv;
-                let t2 = (self.max[axis] - origin[axis]) * inv;
+                let origin_axis = f64::from(origin[axis]);
+                let dir_axis = f64::from(dir[axis]);
+                let t1 = (f64::from(self.min[axis]) - origin_axis) / dir_axis;
+                let t2 = (f64::from(self.max[axis]) - origin_axis) / dir_axis;
                 let (t_near, t_far) = if t1 <= t2 { (t1, t2) } else { (t2, t1) };
                 tmin = tmin.max(t_near);
                 tmax = tmax.min(t_far);
@@ -70,8 +65,8 @@ impl BvhAabb {
             }
         }
 
-        if tmin <= max_dist && tmax >= 0.0 {
-            Some(tmin)
+        if tmin <= f64::from(max_dist) && tmax >= 0.0 {
+            Some(tmin as f32)
         } else {
             None
         }
@@ -251,15 +246,7 @@ impl FlatBvh {
             return None;
         }
 
-        let inv_dir = [
-            if dir[0] != 0.0 { 1.0 / dir[0] } else { 0.0 },
-            if dir[1] != 0.0 { 1.0 / dir[1] } else { 0.0 },
-            if dir[2] != 0.0 { 1.0 / dir[2] } else { 0.0 },
-        ];
-
-        self.nodes[0]
-            .bounds
-            .intersect_ray(origin, dir, inv_dir, max_dist)?;
+        self.nodes[0].bounds.intersect_ray(origin, dir, max_dist)?;
 
         let mut stack = [0usize; TRAVERSAL_STACK_CAP];
         let mut stack_len = 1usize;
@@ -273,11 +260,7 @@ impl FlatBvh {
             let node_idx = stack[stack_len];
             let node = &self.nodes[node_idx];
 
-            if node
-                .bounds
-                .intersect_ray(origin, dir, inv_dir, best_dist)
-                .is_none()
-            {
+            if node.bounds.intersect_ray(origin, dir, best_dist).is_none() {
                 continue;
             }
 
@@ -285,9 +268,7 @@ impl FlatBvh {
                 let start = node.right_or_first_prim as usize;
                 let end = start + node.prim_count as usize;
                 for &prim_idx in &self.primitive_indices[start..end] {
-                    if let Some(t) =
-                        self.aabbs[prim_idx].intersect_ray(origin, dir, inv_dir, best_dist)
-                    {
+                    if let Some(t) = self.aabbs[prim_idx].intersect_ray(origin, dir, best_dist) {
                         let is_closer = match best_prim {
                             None => true,
                             Some(prev_idx) => {
@@ -306,10 +287,10 @@ impl FlatBvh {
 
                 let hit_left = self.nodes[left_idx]
                     .bounds
-                    .intersect_ray(origin, dir, inv_dir, best_dist);
+                    .intersect_ray(origin, dir, best_dist);
                 let hit_right = self.nodes[right_idx]
                     .bounds
-                    .intersect_ray(origin, dir, inv_dir, best_dist);
+                    .intersect_ray(origin, dir, best_dist);
 
                 match (hit_left, hit_right) {
                     (Some(tl), Some(tr)) => {
@@ -552,6 +533,31 @@ mod tests {
         assert_eq!(
             bvh.raycast_first_hit([0.0, 0.0, 0.0], [1.0, 0.0, 0.0], -1.0),
             None
+        );
+    }
+
+    #[test]
+    fn f64_slab_prevents_f32_overflow_and_boundary_rounding_misses() {
+        // 1. Overflow case: min - origin = 4e38 overflows f32, exact entry is t = 2.0
+        let overflow_bvh = FlatBvh::build(&[BvhAabb::new([2e38, -1.0, -1.0], [3e38, 1.0, 1.0])]);
+        let overflow_hit = overflow_bvh.raycast_first_hit([-2e38, 0.0, 0.0], [2e38, 0.0, 0.0], 3.0);
+        assert_eq!(
+            overflow_hit,
+            Some(BvhHit {
+                primitive_index: 0,
+                distance: 2.0,
+            })
+        );
+
+        // 2. Boundary rounding case: (10.5 - 0.0) / 3.5 = 3.0 exactly, whereas * (1.0 / 3.5) rounds > 3.0 in f32
+        let boundary_bvh = FlatBvh::build(&[BvhAabb::new([10.5, -1.0, -1.0], [11.5, 1.0, 1.0])]);
+        let boundary_hit = boundary_bvh.raycast_first_hit([0.0, 0.0, 0.0], [3.5, 0.0, 0.0], 3.0);
+        assert_eq!(
+            boundary_hit,
+            Some(BvhHit {
+                primitive_index: 0,
+                distance: 3.0,
+            })
         );
     }
 }
