@@ -112,14 +112,11 @@ impl<T> TickEventQueue<T> {
 
     /// Drops all queued events and resets indices while preserving pre-allocated capacity.
     pub fn clear(&mut self) {
-        let cap = self.slots.len();
-        for _ in 0..self.len {
-            self.slots[self.head].take();
-            self.head = Self::advance_index(self.head, cap);
+        while let Some(event) = self.pop() {
+            drop(event);
         }
         self.head = 0;
         self.tail = 0;
-        self.len = 0;
     }
 
     #[inline]
@@ -215,7 +212,7 @@ mod tests {
         assert_eq!(q.pop(), Some(40));
         assert_eq!(q.pop(), Some(50));
         assert_eq!(q.pop(), Some(60));
-        assert_eq!(q.pop(), None);
+        assert!(q.pop().is_none());
         assert!(q.is_empty());
     }
 
@@ -248,7 +245,7 @@ mod tests {
 
         assert_eq!(q.pop(), Some(e1));
         assert_eq!(q.pop(), Some(e2));
-        assert_eq!(q.pop(), None);
+        assert!(q.pop().is_none());
         assert_eq!(q.dropped_count(), 2);
     }
 
@@ -346,5 +343,49 @@ mod tests {
         assert_eq!(cloned.drain_slice(&mut out_clone), 4);
         assert_eq!(out_orig, [2, 3, 4, 5]);
         assert_eq!(out_clone, [2, 3, 4, 5]);
+    }
+
+    #[test]
+    fn clear_preserves_queue_consistency_if_drop_panics() {
+        struct PanicOnFirstDrop {
+            id: u32,
+            should_panic: Arc<AtomicUsize>,
+        }
+
+        impl Drop for PanicOnFirstDrop {
+            fn drop(&mut self) {
+                if self.should_panic.fetch_sub(1, Ordering::SeqCst) == 1 {
+                    panic!("simulated drop panic");
+                }
+            }
+        }
+
+        let panic_countdown = Arc::new(AtomicUsize::new(1));
+        let mut q = TickEventQueue::new(2);
+        assert!(q
+            .try_push(PanicOnFirstDrop {
+                id: 1,
+                should_panic: Arc::clone(&panic_countdown),
+            })
+            .is_ok());
+        assert!(q
+            .try_push(PanicOnFirstDrop {
+                id: 2,
+                should_panic: Arc::clone(&panic_countdown),
+            })
+            .is_ok());
+
+        let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+            q.clear();
+        }));
+        assert!(result.is_err(), "expected first drop to panic");
+
+        assert_eq!(q.len(), 1);
+        let remaining = q
+            .pop()
+            .expect("second event must remain poppable after panic");
+        assert_eq!(remaining.id, 2);
+        assert!(q.is_empty());
+        assert!(q.pop().is_none());
     }
 }
