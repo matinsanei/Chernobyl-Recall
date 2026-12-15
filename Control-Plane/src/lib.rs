@@ -2,6 +2,7 @@ pub mod agones;
 pub mod anticheat;
 pub mod api;
 pub mod chat;
+pub mod extraction_zone;
 pub mod lobby;
 pub mod matchmaker;
 pub mod models;
