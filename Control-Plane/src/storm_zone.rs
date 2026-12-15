@@ -244,8 +244,8 @@ impl StormZoneState {
 
     /// Computes finite, non-negative storm damage for `(x_m, y_m)` over `dt_secs`.
     ///
-    /// Returns `0.0` when inside the safe zone or when any coordinate/`dt_secs` is non-finite
-    /// or non-positive, preventing `NaN` propagation into player health.
+    /// Returns `0.0` when inside the safe zone, when any coordinate or `dt_secs` is non-finite,
+    /// or when `dt_secs` is non-positive, preventing `NaN` propagation into player health.
     #[inline]
     pub fn damage_for_tick(&self, x_m: f32, y_m: f32, dt_secs: f32) -> f32 {
         if !dt_secs.is_finite()
@@ -335,6 +335,7 @@ mod tests {
         assert_eq!(zone.damage_for_tick(0.0, 0.0, 1.0), 0.0);
         assert_eq!(zone.damage_for_tick(2000.0, 0.0, 1.0), 0.0);
         assert!((zone.damage_for_tick(2500.0, 0.0, 0.5) - 2.5).abs() < 1e-6);
+        assert_eq!(zone.damage_for_tick(-2500.0, 0.0, 1.0), 5.0);
     }
 
     #[test]
