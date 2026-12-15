@@ -165,6 +165,22 @@ impl UdpFragmentReassembler {
             });
         }
 
+        let existing_slot_idx = self
+            .slots
+            .iter()
+            .position(|s| s.active && s.msg_id == msg_id);
+
+        if let Some(idx) = existing_slot_idx {
+            let expected = self.slots[idx].frag_count;
+            if expected != frag_count {
+                return Err(FragmentError::InconsistentFragCount {
+                    msg_id,
+                    expected,
+                    got: frag_count,
+                });
+            }
+        }
+
         if frag_count == 1 {
             self.output_scratch.clear();
             self.output_scratch.extend_from_slice(payload);
@@ -175,19 +191,7 @@ impl UdpFragmentReassembler {
             return Err(FragmentError::NoSlotsAvailable);
         }
 
-        let slot_idx = if let Some(idx) = self
-            .slots
-            .iter()
-            .position(|s| s.active && s.msg_id == msg_id)
-        {
-            let expected = self.slots[idx].frag_count;
-            if expected != frag_count {
-                return Err(FragmentError::InconsistentFragCount {
-                    msg_id,
-                    expected,
-                    got: frag_count,
-                });
-            }
+        let slot_idx = if let Some(idx) = existing_slot_idx {
             self.access_seq = self.access_seq.wrapping_add(1);
             self.slots[idx].last_touched_seq = self.access_seq;
 
@@ -491,5 +495,42 @@ mod tests {
         );
         assert_eq!(cloned.output_scratch_capacity(), orig_scratch_cap);
         assert!(original.has_msg(77));
+    }
+
+    #[test]
+    fn rejects_single_fragment_when_active_msg_has_different_frag_count() {
+        let mut reassembler = UdpFragmentReassembler::new(4, 64);
+
+        assert_eq!(
+            reassembler.ingest_fragment(9, 0, 3, b"a"),
+            Ok(ReassemblyStatus::Pending {
+                received: 1,
+                total: 3
+            })
+        );
+        assert_eq!(
+            reassembler.ingest_fragment(9, 0, 1, b"x"),
+            Err(FragmentError::InconsistentFragCount {
+                msg_id: 9,
+                expected: 3,
+                got: 1
+            })
+        );
+        assert_eq!(reassembler.active_slots(), 1);
+        assert!(reassembler.has_msg(9));
+    }
+
+    #[test]
+    fn single_fragment_completes_immediately_with_zero_slots() {
+        let mut reassembler = UdpFragmentReassembler::new(0, 64);
+        let payload = b"zero-slot-single";
+        assert_eq!(
+            reassembler.ingest_fragment(7, 0, 1, payload),
+            Ok(ReassemblyStatus::Complete(payload.as_slice()))
+        );
+        assert_eq!(
+            reassembler.ingest_fragment(8, 0, 2, b"multi"),
+            Err(FragmentError::NoSlotsAvailable)
+        );
     }
 }
