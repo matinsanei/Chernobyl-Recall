@@ -41,7 +41,6 @@ pub enum RateDecision {
 #[derive(Debug, Clone)]
 enum Slot {
     Empty,
-    Tombstone,
     Occupied(PeerBucket),
 }
 
@@ -161,29 +160,18 @@ impl UdpPeerRateLimiter {
 
         let mask = self.slots.len() - 1;
         let start = hash_peer_id(peer_id) & mask;
-        let mut first_tombstone: Option<usize> = None;
 
         for offset in 0..self.slots.len() {
             let idx = (start + offset) & mask;
             match &mut self.slots[idx] {
                 Slot::Empty => {
-                    let insert_idx = first_tombstone.unwrap_or(idx);
-                    return self.insert_peer_at(insert_idx, peer_id, bytes, now_ms);
-                }
-                Slot::Tombstone => {
-                    if first_tombstone.is_none() {
-                        first_tombstone = Some(idx);
-                    }
+                    return self.insert_peer_at(idx, peer_id, bytes, now_ms);
                 }
                 Slot::Occupied(bucket) if bucket.peer_id == peer_id => {
                     return bucket.refill_and_consume(bytes, now_ms, &self.config);
                 }
                 Slot::Occupied(_) => {}
             }
-        }
-
-        if let Some(insert_idx) = first_tombstone {
-            return self.insert_peer_at(insert_idx, peer_id, bytes, now_ms);
         }
 
         RateDecision::TableFull
@@ -210,17 +198,63 @@ impl UdpPeerRateLimiter {
     ///
     /// Returns the number of evicted peers.
     pub fn evict_idle(&mut self, now_ms: u64, idle_timeout_ms: u64) -> usize {
+        if self.active_count == 0 || self.slots.is_empty() {
+            return 0;
+        }
+
+        let len = self.slots.len();
+        let mask = len - 1;
         let mut evicted = 0;
-        for slot in &mut self.slots {
-            if let Slot::Occupied(bucket) = slot {
-                if now_ms.saturating_sub(bucket.last_seen_ms) >= idle_timeout_ms {
-                    *slot = Slot::Tombstone;
-                    self.active_count -= 1;
-                    evicted += 1;
+        let mut i = 0;
+
+        while i < len {
+            let should_evict = match &self.slots[i] {
+                Slot::Occupied(bucket) => {
+                    now_ms.saturating_sub(bucket.last_seen_ms) >= idle_timeout_ms
+                }
+                Slot::Empty => false,
+            };
+
+            if !should_evict {
+                i += 1;
+                continue;
+            }
+
+            self.slots[i] = Slot::Empty;
+            self.active_count -= 1;
+            evicted += 1;
+
+            if self.active_count == 0 {
+                self.slots.fill(Slot::Empty);
+                break;
+            }
+
+            // Compact the probe chain in-place via backward-shift deletion (Knuth Algorithm R)
+            // so surviving colliding peers remain reachable without leaving tombstones.
+            self.backward_shift_from(i, mask);
+        }
+
+        evicted
+    }
+
+    fn backward_shift_from(&mut self, mut hole: usize, mask: usize) {
+        let len = self.slots.len();
+        let mut curr = (hole + 1) & mask;
+        for _ in 1..len {
+            match &self.slots[curr] {
+                Slot::Empty => break,
+                Slot::Occupied(bucket) => {
+                    let home = hash_peer_id(bucket.peer_id) & mask;
+                    let dist_hole = hole.wrapping_sub(home) & mask;
+                    let dist_curr = curr.wrapping_sub(home) & mask;
+                    if dist_hole < dist_curr {
+                        self.slots.swap(hole, curr);
+                        hole = curr;
+                    }
                 }
             }
+            curr = (curr + 1) & mask;
         }
-        evicted
     }
 
     /// Returns the number of currently tracked active peers.
@@ -404,6 +438,100 @@ mod tests {
             assert_eq!(limiter.evict_idle(t + 5_000, 5_000), 4);
             assert_eq!(limiter.active_peers(), 0);
         }
+    }
+
+    impl UdpPeerRateLimiter {
+        fn probe_steps_for(&self, peer_id: u64) -> usize {
+            let mask = self.slots.len() - 1;
+            let start = hash_peer_id(peer_id) & mask;
+            for offset in 0..self.slots.len() {
+                let idx = (start + offset) & mask;
+                match &self.slots[idx] {
+                    Slot::Empty => return offset + 1,
+                    Slot::Occupied(bucket) if bucket.peer_id == peer_id => return offset + 1,
+                    _ => {}
+                }
+            }
+            self.slots.len()
+        }
+    }
+
+    #[test]
+    fn turnover_eviction_compacts_probe_chains_and_preserves_colliding_peers() {
+        // 1. Full turnover must not leave tombstones that degrade empty-table lookups to O(table_len).
+        let mut limiter = UdpPeerRateLimiter::with_capacity(64, test_config());
+        for round in 0..40u64 {
+            let t = round * 10_000;
+            for offset in 0..64u64 {
+                let peer_id = round * 64 + offset + 1;
+                assert_eq!(limiter.allow_packet(peer_id, 10, t), RateDecision::Allowed);
+            }
+            assert_eq!(limiter.active_peers(), 64);
+            assert_eq!(limiter.evict_idle(t + 5_000, 5_000), 64);
+            assert_eq!(limiter.active_peers(), 0);
+        }
+        assert_eq!(
+            limiter.probe_steps_for(999_999),
+            1,
+            "empty table after turnover should probe only 1 slot"
+        );
+
+        // 2. Partial eviction with hash-colliding peers must keep survivors reachable with intact tokens.
+        let mut small = UdpPeerRateLimiter::with_capacity(8, test_config());
+        let mask = small.slots.len() - 1;
+        let target_home = hash_peer_id(1) & mask;
+        let mut colliding = [0u64; 3];
+        let mut found = 0;
+        let mut candidate = 1u64;
+        while found < 3 {
+            if (hash_peer_id(candidate) & mask) == target_home {
+                colliding[found] = candidate;
+                found += 1;
+            }
+            candidate += 1;
+        }
+        let [p1, p2, p3] = colliding;
+
+        assert_eq!(small.allow_packet(p1, 10, 1_000), RateDecision::Allowed);
+        assert_eq!(small.allow_packet(p2, 10, 6_000), RateDecision::Allowed);
+        // Drain 4 of 5 burst packets for p3 at t = 6_000, leaving 1 packet token.
+        for _ in 0..4 {
+            assert_eq!(small.allow_packet(p3, 10, 6_000), RateDecision::Allowed);
+        }
+
+        // Evict p1 (idle 5_000ms >= 2_000ms); p2 and p3 (idle 0ms) must survive.
+        assert_eq!(small.evict_idle(6_000, 2_000), 1);
+        assert_eq!(small.active_peers(), 2);
+
+        // p2 is still reachable.
+        assert_eq!(small.allow_packet(p2, 10, 6_000), RateDecision::Allowed);
+        // p3 is still reachable and has exactly 1 burst packet token remaining.
+        assert_eq!(small.allow_packet(p3, 10, 6_000), RateDecision::Allowed);
+        assert_eq!(small.allow_packet(p3, 10, 6_000), RateDecision::Throttled);
+
+        // 3. Partial turnover over many rounds keeps new-peer probe counts bounded (not full table scan).
+        let mut rolling = UdpPeerRateLimiter::with_capacity(64, test_config());
+        for round in 0..40u64 {
+            let t = round * 10_000 + 1_000;
+            // Insert 32 new peers each round; keep 32 from previous round active.
+            for offset in 0..32u64 {
+                let peer_id = round * 32 + offset + 1;
+                assert_eq!(rolling.allow_packet(peer_id, 10, t), RateDecision::Allowed);
+            }
+            if round > 0 {
+                // Touch the 32 peers from round - 1 so they stay active, while older ones expire.
+                for offset in 0..32u64 {
+                    let prev_peer = (round - 1) * 32 + offset + 1;
+                    let _ = rolling.allow_packet(prev_peer, 10, t);
+                }
+            }
+            let _ = rolling.evict_idle(t + 15_000, 15_000);
+        }
+        assert!(
+            rolling.probe_steps_for(888_888) < 16,
+            "probe steps after rolling turnover should remain O(1), got {}",
+            rolling.probe_steps_for(888_888)
+        );
     }
 
     #[test]
