@@ -41,6 +41,19 @@ pub struct UdpBindPlan {
     pub shards: Vec<UdpShardPlan>,
 }
 
+/// Result of binding non-blocking `std::net::UdpSocket` instances from a [`UdpSocketProfile`].
+///
+/// Safe `std::net::UdpSocket` cannot configure `SO_SNDBUF` or `SO_RCVBUF` without
+/// `socket2`/`libc`, so `buffers_applied` is always `false` and the planned buffer
+/// sizes are surfaced explicitly for callers or downstream OS/socket2 tuning.
+#[derive(Debug)]
+pub struct StdUdpBindResult {
+    pub sockets: Vec<UdpSocket>,
+    pub planned_send_buf_bytes: usize,
+    pub planned_recv_buf_bytes: usize,
+    pub buffers_applied: bool,
+}
+
 /// Validation and socket binding errors for [`UdpSocketProfile`].
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum UdpTuningError {
@@ -49,6 +62,7 @@ pub enum UdpTuningError {
     ZeroRecvBuffer,
     ReusePortRequiresNonZeroPort,
     MultiShardRequiresReusePort,
+    ReusePortUnsupportedInStd,
     BatchSizeOutOfBounds {
         requested: usize,
         max: usize,
@@ -76,6 +90,11 @@ impl fmt::Display for UdpTuningError {
             Self::MultiShardRequiresReusePort => {
                 write!(f, "shard_count > 1 requires reuse_port = true")
             }
+            Self::ReusePortUnsupportedInStd => write!(
+                f,
+                "std::net::UdpSocket cannot configure SO_REUSEPORT without socket2; \
+                 multi-shard shared-port bind is unsupported in bind_nonblocking_std"
+            ),
             Self::BatchSizeOutOfBounds { requested, max } => {
                 write!(f, "max_batch_size {requested} must be within 1..={max}")
             }
@@ -165,10 +184,23 @@ impl UdpSocketProfile {
         Ok(UdpBindPlan { shards })
     }
 
-    /// Validates the profile and binds non-blocking `std::net::UdpSocket` instances
-    /// for each shard in the plan.
-    pub fn bind_nonblocking_std(&self) -> Result<Vec<UdpSocket>, UdpTuningError> {
+    /// Validates the profile and binds a non-blocking `std::net::UdpSocket`
+    /// for a single-shard plan.
+    ///
+    /// Safe `std::net::UdpSocket` cannot set `SO_REUSEPORT`, `SO_SNDBUF`, or
+    /// `SO_RCVBUF` without `socket2`/`libc`:
+    /// - Profiles with `shard_count > 1` or `reuse_port = true` are rejected
+    ///   upfront with [`UdpTuningError::ReusePortUnsupportedInStd`] before any
+    ///   socket is bound.
+    /// - Single-shard profiles bind with `nonblocking = true` and return
+    ///   [`StdUdpBindResult`] with `buffers_applied = false` and the planned
+    ///   `send_buf_bytes` / `recv_buf_bytes` preserved for caller inspection.
+    pub fn bind_nonblocking_std(&self) -> Result<StdUdpBindResult, UdpTuningError> {
         let plan = self.build_bind_plan()?;
+        if plan.shards.len() > 1 || plan.shards.iter().any(|shard| shard.reuse_port) {
+            return Err(UdpTuningError::ReusePortUnsupportedInStd);
+        }
+
         let mut sockets = Vec::with_capacity(plan.shards.len());
         for shard in &plan.shards {
             let socket =
@@ -184,7 +216,13 @@ impl UdpSocketProfile {
             })?;
             sockets.push(socket);
         }
-        Ok(sockets)
+
+        Ok(StdUdpBindResult {
+            sockets,
+            planned_send_buf_bytes: self.send_buf_bytes,
+            planned_recv_buf_bytes: self.recv_buf_bytes,
+            buffers_applied: false,
+        })
     }
 }
 
@@ -307,19 +345,58 @@ mod tests {
     #[test]
     fn binds_nonblocking_std_socket_on_loopback_ephemeral() {
         let profile = UdpSocketProfile::production_nic(loopback_addr(0), 1);
-        let sockets = profile
+        let result = profile
             .bind_nonblocking_std()
             .expect("bind on 127.0.0.1:0 should succeed");
 
-        assert_eq!(sockets.len(), 1);
-        let local_addr = sockets[0].local_addr().expect("local_addr");
+        assert_eq!(result.sockets.len(), 1);
+        assert!(!result.buffers_applied);
+        assert_eq!(result.planned_send_buf_bytes, 4 * 1024 * 1024);
+        assert_eq!(result.planned_recv_buf_bytes, 4 * 1024 * 1024);
+
+        let local_addr = result.sockets[0].local_addr().expect("local_addr");
         assert_eq!(local_addr.ip(), IpAddr::V4(Ipv4Addr::LOCALHOST));
         assert_ne!(local_addr.port(), 0);
 
         let mut buf = [0_u8; 16];
-        let err = sockets[0]
+        let err = result.sockets[0]
             .recv_from(&mut buf)
             .expect_err("non-blocking empty socket must return WouldBlock");
         assert_eq!(err.kind(), std::io::ErrorKind::WouldBlock);
+    }
+
+    #[test]
+    fn rejects_multi_shard_and_reuse_port_in_bind_nonblocking_std() {
+        let multi = UdpSocketProfile::production_nic(loopback_addr(7777), 2);
+        assert_eq!(
+            multi
+                .bind_nonblocking_std()
+                .expect_err("multi-shard std bind must be rejected upfront"),
+            UdpTuningError::ReusePortUnsupportedInStd
+        );
+
+        let mut single_reuse_port = UdpSocketProfile::production_nic(loopback_addr(0), 1);
+        single_reuse_port.reuse_port = true;
+        assert_eq!(
+            single_reuse_port
+                .bind_nonblocking_std()
+                .expect_err("reuse_port std bind must be rejected upfront"),
+            UdpTuningError::ReusePortUnsupportedInStd
+        );
+    }
+
+    #[test]
+    fn preserves_custom_buffer_plan_metadata_in_std_bind_result() {
+        let mut profile = UdpSocketProfile::production_nic(loopback_addr(0), 1);
+        profile.send_buf_bytes = 512 * 1024;
+        profile.recv_buf_bytes = 1024 * 1024;
+
+        let result = profile
+            .bind_nonblocking_std()
+            .expect("single-shard bind should succeed");
+        assert_eq!(result.sockets.len(), 1);
+        assert!(!result.buffers_applied);
+        assert_eq!(result.planned_send_buf_bytes, 512 * 1024);
+        assert_eq!(result.planned_recv_buf_bytes, 1024 * 1024);
     }
 }
