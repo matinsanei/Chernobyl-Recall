@@ -127,6 +127,7 @@ pub struct MatchPhaseFsm {
     total_match_ms: u64,
     match_id: u64,
     tick_count: u64,
+    tick_remainder: u64,
 }
 
 impl MatchPhaseFsm {
@@ -139,6 +140,7 @@ impl MatchPhaseFsm {
             total_match_ms: 0,
             match_id: 1,
             tick_count: 0,
+            tick_remainder: 0,
         }
     }
 
@@ -192,11 +194,39 @@ impl MatchPhaseFsm {
             return None;
         }
 
-        let dt = u64::from(dt_ms);
-        self.tick_count = self.tick_count.saturating_add(1);
-        self.phase_elapsed_ms = self.phase_elapsed_ms.saturating_add(dt);
+        self.step_elapsed_ms(u64::from(dt_ms), 1, pop)
+    }
+
+    /// Advances the state machine by `ticks` fixed-rate server ticks.
+    ///
+    /// Preserves sub-millisecond fractional remainders across calls and avoids
+    /// `u32` truncation on large tick batches. Returns `None` without mutating
+    /// state when `ticks == 0` or `tick_rate_hz == 0`.
+    pub fn step_ticks(&mut self, ticks: u32, pop: MatchPopulation) -> Option<PhaseTransition> {
+        if ticks == 0 || self.config.tick_rate_hz == 0 {
+            return None;
+        }
+
+        let hz = u64::from(self.config.tick_rate_hz);
+        let total_num = u64::from(ticks)
+            .saturating_mul(1_000)
+            .saturating_add(self.tick_remainder);
+        let dt_ms = total_num / hz;
+        self.tick_remainder = total_num % hz;
+
+        self.step_elapsed_ms(dt_ms, u64::from(ticks), pop)
+    }
+
+    fn step_elapsed_ms(
+        &mut self,
+        dt_ms: u64,
+        ticks: u64,
+        pop: MatchPopulation,
+    ) -> Option<PhaseTransition> {
+        self.tick_count = self.tick_count.saturating_add(ticks);
+        self.phase_elapsed_ms = self.phase_elapsed_ms.saturating_add(dt_ms);
         if self.phase != MatchPhase::WaitingForPlayers {
-            self.total_match_ms = self.total_match_ms.saturating_add(dt);
+            self.total_match_ms = self.total_match_ms.saturating_add(dt_ms);
         }
 
         let min_players = self.effective_min_players();
@@ -269,29 +299,6 @@ impl MatchPhaseFsm {
                 }
             }
         }
-    }
-
-    /// Advances the state machine by `ticks` fixed-rate server ticks.
-    ///
-    /// Returns `None` without mutating state when `ticks == 0` or `tick_rate_hz == 0`.
-    pub fn step_ticks(&mut self, ticks: u32, pop: MatchPopulation) -> Option<PhaseTransition> {
-        if ticks == 0 || self.config.tick_rate_hz == 0 {
-            return None;
-        }
-
-        let dt_ms_u64 = u64::from(ticks)
-            .saturating_mul(1_000)
-            .checked_div(u64::from(self.config.tick_rate_hz))?;
-        let dt_ms = dt_ms_u64.min(u64::from(u32::MAX)) as u32;
-        if dt_ms == 0 {
-            return None;
-        }
-
-        let transition = self.step_ms(dt_ms, pop);
-        if ticks > 1 {
-            self.tick_count = self.tick_count.saturating_add(u64::from(ticks - 1));
-        }
-        transition
     }
 
     const fn effective_min_players(&self) -> u16 {
@@ -615,5 +622,112 @@ mod tests {
             })
         );
         assert_eq!(fsm.tick_count(), 251);
+    }
+
+    #[test]
+    fn step_ticks_default_60hz_preserves_fractional_ms() {
+        let mut single = MatchPhaseFsm::default(); // 60 Hz, 15_000ms countdown
+        let mut batched = MatchPhaseFsm::default();
+        let pop = MatchPopulation::solo(2, 2);
+
+        assert!(single.step_ticks(1, pop).is_some());
+        assert!(batched.step_ticks(1, pop).is_some());
+        assert_eq!(single.phase(), MatchPhase::Countdown);
+        assert_eq!(batched.phase(), MatchPhase::Countdown);
+
+        // 899 single-tick calls must equal one 899-tick batch (14_983 ms)
+        for _ in 0..899 {
+            assert_eq!(single.step_ticks(1, pop), None);
+        }
+        assert_eq!(batched.step_ticks(899, pop), None);
+        assert_eq!(single.total_match_ms(), batched.total_match_ms());
+        assert_eq!(single.phase_elapsed_ms(), batched.phase_elapsed_ms());
+        assert_eq!(single.tick_count(), batched.tick_count());
+
+        // 900th tick completes 15_000 ms and expires Countdown -> InFlight
+        let tr_single = single.step_ticks(1, pop);
+        let tr_batched = batched.step_ticks(1, pop);
+        assert_eq!(
+            tr_single,
+            Some(PhaseTransition {
+                from: MatchPhase::Countdown,
+                to: MatchPhase::InFlight,
+                reason: TransitionReason::CountdownExpired,
+            })
+        );
+        assert_eq!(tr_single, tr_batched);
+        assert_eq!(single.total_match_ms(), 15_000);
+        assert_eq!(single.total_match_ms(), batched.total_match_ms());
+        assert_eq!(single.tick_count(), 901);
+        assert_eq!(batched.tick_count(), 901);
+    }
+
+    #[test]
+    fn step_ticks_above_1000hz_counts_ticks_and_accumulates_sub_ms() {
+        let mut cfg = test_config();
+        cfg.tick_rate_hz = 2_000; // 0.5 ms per tick
+        cfg.countdown_duration_ms = 10;
+
+        let mut single = MatchPhaseFsm::new(cfg);
+        let mut batched = MatchPhaseFsm::new(cfg);
+        let pop = MatchPopulation::solo(4, 4);
+
+        // Enter Countdown
+        assert!(single.step_ms(1, pop).is_some());
+        assert!(batched.step_ms(1, pop).is_some());
+
+        // 1 tick at 2000 Hz is 0.5 ms (< 1 ms): tick_count still advances
+        assert_eq!(single.step_ticks(1, pop), None);
+        assert_eq!(single.tick_count(), 2);
+        assert_eq!(single.phase_elapsed_ms(), 0);
+
+        // 2nd tick completes 1 ms
+        assert_eq!(single.step_ticks(1, pop), None);
+        assert_eq!(single.tick_count(), 3);
+        assert_eq!(single.phase_elapsed_ms(), 1);
+
+        // Remaining 18 ticks (total 20 ticks = 10 ms) expire Countdown
+        for _ in 0..17 {
+            assert_eq!(single.step_ticks(1, pop), None);
+        }
+        let tr_single = single.step_ticks(1, pop);
+        let tr_batched = batched.step_ticks(20, pop);
+        assert_eq!(
+            tr_single,
+            Some(PhaseTransition {
+                from: MatchPhase::Countdown,
+                to: MatchPhase::InFlight,
+                reason: TransitionReason::CountdownExpired,
+            })
+        );
+        assert_eq!(tr_single, tr_batched);
+        assert_eq!(single.total_match_ms(), 10);
+        assert_eq!(batched.total_match_ms(), 10);
+    }
+
+    #[test]
+    fn step_ticks_large_batch_does_not_truncate_to_u32() {
+        let mut cfg = test_config();
+        cfg.tick_rate_hz = 1; // 1_000 ms per tick
+        cfg.countdown_duration_ms = u32::MAX;
+        let mut fsm = MatchPhaseFsm::new(cfg);
+        let pop = MatchPopulation::solo(4, 4);
+
+        // Enter Countdown
+        assert!(fsm.step_ms(1, pop).is_some());
+        assert_eq!(fsm.phase(), MatchPhase::Countdown);
+
+        // u32::MAX ticks at 1 Hz = 4_294_967_295_000 ms (must not truncate to u32::MAX)
+        let tr = fsm.step_ticks(u32::MAX, pop);
+        assert_eq!(
+            tr,
+            Some(PhaseTransition {
+                from: MatchPhase::Countdown,
+                to: MatchPhase::InFlight,
+                reason: TransitionReason::CountdownExpired,
+            })
+        );
+        assert_eq!(fsm.total_match_ms(), u64::from(u32::MAX) * 1_000);
+        assert_eq!(fsm.tick_count(), 1 + u64::from(u32::MAX));
     }
 }
