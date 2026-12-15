@@ -157,7 +157,7 @@ impl InventoryState {
         if index >= MAX_WEAPON_SLOTS {
             return Err(InventoryError::InvalidSlotIndex { index });
         }
-        if !weapon.is_occupied() {
+        if !weapon.is_occupied() || weapon.ammo_type.is_none() {
             return Err(InventoryError::InvalidWeaponId);
         }
         if weapon.mag_capacity == 0 {
@@ -453,5 +453,21 @@ mod tests {
         // Clear resets all slots, active_slot, and reserve ammo.
         inv.clear();
         assert_eq!(inv, InventoryState::new());
+    }
+
+    #[test]
+    fn equip_slot_rejects_occupied_weapon_without_ammo_type() {
+        let mut inv = InventoryState::new();
+        let rifle = WeaponSlotState::new(105, AmmoType::Primary, 25, 30).unwrap();
+        inv.equip_slot(0, rifle).unwrap();
+
+        let invalid_weapon = WeaponSlotState {
+            weapon_id: 101,
+            ammo_type: None,
+            mag_ammo: 0,
+            mag_capacity: 30,
+        };
+        assert!(inv.equip_slot(0, invalid_weapon).is_err());
+        assert_eq!(inv.slot(0), Ok(&rifle));
     }
 }
