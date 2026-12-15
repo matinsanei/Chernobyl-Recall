@@ -285,6 +285,20 @@ impl PlayerVitals {
         Ok(self.life_state)
     }
 
+    fn tick_downed(&mut self, dt_secs: f32) {
+        let bleed_mult = 1.0 + 0.25 * (self.bleed_stacks as f32);
+        self.downed_timer -= dt_secs * bleed_mult;
+        if self.downed_timer <= 0.0 {
+            self.enter_dead();
+        }
+    }
+
+    /// Advances vitals, stamina, radiation, bleeding, and life-state timers by `dt_secs`.
+    ///
+    /// Elapsed time is integrated continuously across bleed-stack expiries and any
+    /// `Alive -> Downed` transition: if bleeding or radiation reduces health to `0.0`
+    /// mid-tick, the player enters `Downed` at that instant and any remaining `dt_secs`
+    /// is charged against `downed_timer`.
     pub fn tick(
         &mut self,
         dt_secs: f32,
@@ -297,11 +311,7 @@ impl PlayerVitals {
         match self.life_state {
             LifeState::Dead => Ok(LifeState::Dead),
             LifeState::Downed => {
-                let bleed_mult = 1.0 + 0.25 * (self.bleed_stacks as f32);
-                self.downed_timer -= dt_secs * bleed_mult;
-                if self.downed_timer <= 0.0 {
-                    self.enter_dead();
-                }
+                self.tick_downed(dt_secs);
                 Ok(self.life_state)
             }
             LifeState::Alive => {
@@ -333,34 +343,62 @@ impl PlayerVitals {
                     self.radiation = (self.radiation - RADIATION_DECAY_PER_SEC * dt_secs).max(0.0);
                 }
 
-                let mut tick_damage = 0.0_f32;
-
-                // Bleeding tick damage & natural clotting
-                if self.bleed_stacks > 0 {
-                    tick_damage +=
-                        (self.bleed_stacks as f32) * BLEED_DAMAGE_PER_STACK_PER_SEC * dt_secs;
-                    self.bleed_decay_timer -= dt_secs;
-                    while self.bleed_stacks > 0 && self.bleed_decay_timer <= 0.0 {
-                        self.bleed_stacks -= 1;
-                        if self.bleed_stacks > 0 {
-                            self.bleed_decay_timer += BLEED_STACK_DECAY_SECS;
-                        } else {
-                            self.bleed_decay_timer = 0.0;
-                        }
-                    }
-                }
-
-                // Radiation tick damage above threshold
-                if self.radiation > RADIATION_DAMAGE_THRESHOLD {
+                let rad_damage_per_sec = if self.radiation > RADIATION_DAMAGE_THRESHOLD {
                     let ratio = (self.radiation - RADIATION_DAMAGE_THRESHOLD)
                         / (MAX_RADIATION - RADIATION_DAMAGE_THRESHOLD);
-                    tick_damage += ratio * RADIATION_DAMAGE_PER_SEC_AT_MAX * dt_secs;
-                }
+                    ratio * RADIATION_DAMAGE_PER_SEC_AT_MAX
+                } else {
+                    0.0
+                };
 
-                if tick_damage > 0.0 {
-                    self.health -= tick_damage;
-                    if self.health <= 0.0 {
+                // Integrate bleeding (piecewise across stack expiries) and radiation damage,
+                // carrying any post-down remaining interval into `Downed`.
+                let mut remaining = dt_secs;
+                while remaining > 0.0 && (self.bleed_stacks > 0 || rad_damage_per_sec > 0.0) {
+                    let step = if self.bleed_stacks > 0 {
+                        remaining.min(self.bleed_decay_timer.max(0.0))
+                    } else {
+                        remaining
+                    };
+
+                    let bleed_rate = (self.bleed_stacks as f32) * BLEED_DAMAGE_PER_STACK_PER_SEC;
+                    let damage_rate = bleed_rate + rad_damage_per_sec;
+                    let seg_damage = damage_rate * step;
+
+                    if damage_rate > 0.0 && self.health <= seg_damage {
+                        let time_to_down = (self.health / damage_rate).min(step);
+                        if self.bleed_stacks > 0 {
+                            self.bleed_decay_timer -= time_to_down;
+                            if self.bleed_decay_timer <= 0.0 {
+                                self.bleed_stacks -= 1;
+                                self.bleed_decay_timer = if self.bleed_stacks > 0 {
+                                    BLEED_STACK_DECAY_SECS
+                                } else {
+                                    0.0
+                                };
+                            }
+                        }
+                        remaining -= time_to_down;
                         self.enter_downed();
+                        if remaining > 0.0 {
+                            self.tick_downed(remaining);
+                        }
+                        break;
+                    }
+
+                    self.health -= seg_damage;
+                    remaining -= step;
+
+                    if self.bleed_stacks > 0 {
+                        self.bleed_decay_timer -= step;
+                        if self.bleed_decay_timer <= 0.0 {
+                            self.bleed_stacks -= 1;
+                            self.bleed_decay_timer = if self.bleed_stacks > 0 {
+                                BLEED_STACK_DECAY_SECS
+                            } else {
+                                0.0
+                            };
+                        }
                     }
                 }
 
@@ -601,5 +639,99 @@ mod tests {
         // 60+ damage finishes a downed player (30s timer - 60*0.5 = 0 -> Dead)
         assert_eq!(v.apply_damage(60.0, 0.0, 0), Ok(LifeState::Dead));
         assert!(v.is_dead());
+    }
+
+    #[test]
+    fn bleed_tick_matches_split_ticks_across_stack_expiry() {
+        // Single stack: 13.0s tick vs 12.0s + 1.0s ticks (stops bleeding at 12.0s expiry)
+        let mut single = PlayerVitals::new();
+        single.apply_damage(0.0, 0.0, 1).unwrap();
+        single.tick(13.0, false, 0.0).unwrap();
+
+        let mut split = PlayerVitals::new();
+        split.apply_damage(0.0, 0.0, 1).unwrap();
+        split.tick(12.0, false, 0.0).unwrap();
+        split.tick(1.0, false, 0.0).unwrap();
+
+        assert_eq!(single.bleed_stacks, 0);
+        assert_eq!(single.bleed_decay_timer, 0.0);
+        assert!((single.health - 70.0).abs() < 1e-4);
+        assert_eq!(split.bleed_stacks, single.bleed_stacks);
+        assert_eq!(split.bleed_decay_timer, single.bleed_decay_timer);
+        assert!((split.health - single.health).abs() < 1e-4);
+
+        // Multi-stack: 2 stacks over 25.0s vs 12.0s + 12.0s + 1.0s
+        let mut single_multi = PlayerVitals::new();
+        single_multi.apply_damage(0.0, 0.0, 2).unwrap();
+        single_multi.tick(25.0, false, 0.0).unwrap();
+
+        let mut split_multi = PlayerVitals::new();
+        split_multi.apply_damage(0.0, 0.0, 2).unwrap();
+        split_multi.tick(12.0, false, 0.0).unwrap();
+        split_multi.tick(12.0, false, 0.0).unwrap();
+        split_multi.tick(1.0, false, 0.0).unwrap();
+
+        // 12s * 5.0/s (60 dmg) + 12s * 2.5/s (30 dmg) = 90 dmg -> 10.0 hp
+        assert_eq!(single_multi.bleed_stacks, 0);
+        assert!((single_multi.health - 10.0).abs() < 1e-4);
+        assert!((single_multi.health - split_multi.health).abs() < 1e-4);
+        assert_eq!(single_multi.bleed_stacks, split_multi.bleed_stacks);
+    }
+
+    #[test]
+    fn alive_to_downed_bleed_tick_charges_remaining_dt_to_downed_timer() {
+        // Case 1: 1 HP + 1 bleed stack; 31.0s single tick vs 1.0s + 30.0s split ticks -> both Dead
+        let mut single = PlayerVitals::new();
+        single.apply_true_damage(99.0).unwrap();
+        single.apply_damage(0.0, 0.0, 1).unwrap();
+        let single_state = single.tick(31.0, false, 0.0).unwrap();
+
+        let mut split = PlayerVitals::new();
+        split.apply_true_damage(99.0).unwrap();
+        split.apply_damage(0.0, 0.0, 1).unwrap();
+        split.tick(1.0, false, 0.0).unwrap();
+        let split_state = split.tick(30.0, false, 0.0).unwrap();
+
+        assert_eq!(single_state, LifeState::Dead);
+        assert_eq!(split_state, LifeState::Dead);
+
+        // Case 2: 1 HP + 1 bleed stack; 10.0s single tick vs 1.0s + 9.0s -> Downed with 18.0s timer
+        // 0.4s to down (1.0 / 2.5), remaining 9.6s * 1.25 bleed_mult = 12.0s -> 30.0 - 12.0 = 18.0s
+        let mut single_partial = PlayerVitals::new();
+        single_partial.apply_true_damage(99.0).unwrap();
+        single_partial.apply_damage(0.0, 0.0, 1).unwrap();
+        let s_state = single_partial.tick(10.0, false, 0.0).unwrap();
+
+        let mut split_partial = PlayerVitals::new();
+        split_partial.apply_true_damage(99.0).unwrap();
+        split_partial.apply_damage(0.0, 0.0, 1).unwrap();
+        split_partial.tick(1.0, false, 0.0).unwrap();
+        let p_state = split_partial.tick(9.0, false, 0.0).unwrap();
+
+        assert_eq!(s_state, LifeState::Downed);
+        assert_eq!(p_state, LifeState::Downed);
+        assert!((single_partial.downed_timer - 18.0).abs() < 1e-4);
+        assert!((single_partial.downed_timer - split_partial.downed_timer).abs() < 1e-4);
+
+        // Case 3: Bleed stack expiry before Alive -> Downed transition
+        // 65 HP + 2 bleed stacks: 12s @ 5/s = 60 dmg (5 HP left, 1 stack left), 2s @ 2.5/s = 5 dmg (Downed),
+        // remaining 6s @ 1.25x = 7.5s -> downed_timer = 22.5s
+        let mut single_cross = PlayerVitals::new();
+        single_cross.apply_true_damage(35.0).unwrap();
+        single_cross.apply_damage(0.0, 0.0, 2).unwrap();
+        single_cross.tick(20.0, false, 0.0).unwrap();
+
+        let mut split_cross = PlayerVitals::new();
+        split_cross.apply_true_damage(35.0).unwrap();
+        split_cross.apply_damage(0.0, 0.0, 2).unwrap();
+        split_cross.tick(12.0, false, 0.0).unwrap();
+        split_cross.tick(2.0, false, 0.0).unwrap();
+        split_cross.tick(6.0, false, 0.0).unwrap();
+
+        assert_eq!(single_cross.life_state, LifeState::Downed);
+        assert_eq!(split_cross.life_state, LifeState::Downed);
+        assert!((single_cross.downed_timer - 22.5).abs() < 1e-4);
+        assert!((single_cross.downed_timer - split_cross.downed_timer).abs() < 1e-4);
+        assert_eq!(single_cross.bleed_stacks, split_cross.bleed_stacks);
     }
 }
