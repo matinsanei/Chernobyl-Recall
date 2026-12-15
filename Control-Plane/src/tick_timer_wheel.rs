@@ -49,7 +49,7 @@ struct TimerNode<T> {
     payload: Option<T>,
 }
 
-/// Pre-allocated fixed-capacity tick timer wheel with O(1) schedule, cancel, and tick advance.
+/// Pre-allocated fixed-capacity tick timer wheel with O(1) schedule and cancel, and O(k) tick advance (where `k` is the current bucket occupancy; O(capacity) worst case).
 #[derive(Debug)]
 pub struct TickTimerWheel<T> {
     buckets: Vec<Bucket>,
@@ -191,6 +191,8 @@ impl<T> TickTimerWheel<T> {
     }
 
     /// Advances the wheel by one tick, moving due timers into the ready queue.
+    ///
+    /// Runs in O(k) time, where `k` is the current bucket occupancy, and O(capacity) in the worst case.
     pub fn advance_tick(&mut self) {
         if self.buckets.is_empty() {
             return;
@@ -289,8 +291,21 @@ impl<T> TickTimerWheel<T> {
             node.next = if i + 1 < len { (i + 1) as u32 } else { NONE };
         }
 
+        let mut first_panic = None;
         for node in &mut self.nodes {
-            drop(node.payload.take());
+            if let Some(payload) = node.payload.take() {
+                if let Err(err) = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+                    drop(payload);
+                })) {
+                    if first_panic.is_none() {
+                        first_panic = Some(err);
+                    }
+                }
+            }
+        }
+
+        if let Some(err) = first_panic {
+            std::panic::resume_unwind(err);
         }
     }
 
@@ -518,9 +533,10 @@ mod tests {
             }
         }
 
-        let mut wheel = TickTimerWheel::with_capacity(8, 3);
-        let _ = wheel.schedule(2, PanicOnDrop(true)).unwrap();
-        let _ = wheel.schedule(4, PanicOnDrop(false)).unwrap();
+        let mut wheel = TickTimerWheel::with_capacity(8, 2);
+        let h_old_0 = wheel.schedule(2, PanicOnDrop(true)).unwrap();
+        let h_old_1 = wheel.schedule(4, PanicOnDrop(true)).unwrap();
+        assert!(wheel.schedule(1, PanicOnDrop(false)).is_none());
 
         let res = catch_unwind(AssertUnwindSafe(|| {
             wheel.clear();
@@ -528,8 +544,25 @@ mod tests {
         assert!(res.is_err());
         assert_eq!(wheel.len(), 0);
         assert!(wheel.is_empty());
-        assert_eq!(wheel.capacity(), 3);
-        assert!(wheel.schedule(1, PanicOnDrop(false)).is_some());
+        assert_eq!(wheel.capacity(), 2);
+        assert!(!wheel.cancel(h_old_0));
+        assert!(!wheel.cancel(h_old_1));
+
+        let h0 = wheel
+            .schedule(1, PanicOnDrop(false))
+            .expect("slot 0 must be reusable after clear panic");
+        let h1 = wheel
+            .schedule(2, PanicOnDrop(false))
+            .expect("slot 1 must be reusable after clear panic");
+        assert_ne!(h0.slot_index(), h1.slot_index());
+        assert_eq!(wheel.len(), 2);
+        assert!(wheel.schedule(1, PanicOnDrop(false)).is_none());
+
+        wheel.advance_tick();
+        assert!(wheel.pop_due().is_some());
+        wheel.advance_tick();
+        assert!(wheel.pop_due().is_some());
+        assert!(wheel.is_empty());
     }
 
     #[test]
