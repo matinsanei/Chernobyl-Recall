@@ -133,6 +133,11 @@ impl<T> UdpJitterBuffer<T> {
                     offset -= 1;
                 }
                 if offset >= self.cap {
+                    if !self.primed {
+                        // Exhausting the initial sequence window while unprimed indicates
+                        // startup packet loss; prime now so playback can drain and advance.
+                        self.primed = true;
+                    }
                     return PushOutcome::Full;
                 }
             }
@@ -394,6 +399,50 @@ mod tests {
         // Empty buffer re-anchors on large forward sequence jump.
         assert_eq!(buf.push(1000, "p1000"), PushOutcome::Accepted);
         assert_eq!(buf.pop_next(), Some((1000, "p1000")));
+    }
+
+    #[test]
+    fn priming_recovers_from_packet_loss_when_window_exhausted() {
+        // Normal no-loss priming with capacity 4 and target depth 4.
+        let mut normal = UdpJitterBuffer::with_capacity(4, 4);
+        assert_eq!(normal.push(0, "p0"), PushOutcome::Accepted);
+        assert_eq!(normal.push(1, "p1"), PushOutcome::Accepted);
+        assert_eq!(normal.push(2, "p2"), PushOutcome::Accepted);
+        assert!(!normal.is_primed());
+        assert_eq!(normal.pop_next(), None);
+        assert_eq!(normal.push(3, "p3"), PushOutcome::Accepted);
+        assert!(normal.is_primed());
+        assert_eq!(normal.pop_next(), Some((0, "p0")));
+        assert_eq!(normal.pop_next(), Some((1, "p1")));
+        assert_eq!(normal.pop_next(), Some((2, "p2")));
+        assert_eq!(normal.pop_next(), Some((3, "p3")));
+
+        // Packet-loss priming: 0, 2, 3 arrive (1 lost), then 4 exhausts the window.
+        let mut buf = UdpJitterBuffer::with_capacity(4, 4);
+        assert_eq!(buf.push(0, "p0"), PushOutcome::Accepted);
+        assert_eq!(buf.push(2, "p2"), PushOutcome::Accepted);
+        assert_eq!(buf.push(3, "p3"), PushOutcome::Accepted);
+        assert!(!buf.is_primed());
+        assert_eq!(buf.pop_next(), None);
+
+        // Forward arrival 4 exhausts the window and triggers startup recovery.
+        assert_eq!(buf.push(4, "p4"), PushOutcome::Full);
+        assert!(buf.is_primed());
+        assert_eq!(buf.pop_next(), Some((0, "p0")));
+        assert_eq!(buf.pop_next(), None);
+
+        // Subsequent forward arrival skips lost packet 1 and continues playback.
+        assert_eq!(buf.push(5, "p5"), PushOutcome::Accepted);
+        assert_eq!(buf.pop_next(), Some((2, "p2")));
+        assert_eq!(buf.pop_next(), Some((3, "p3")));
+        assert_eq!(buf.pop_next(), None);
+        assert_eq!(buf.push(6, "p6"), PushOutcome::Accepted);
+        assert_eq!(buf.push(7, "p7"), PushOutcome::Accepted);
+        assert_eq!(buf.push(8, "p8"), PushOutcome::Accepted);
+        assert_eq!(buf.pop_next(), Some((5, "p5")));
+        assert_eq!(buf.pop_next(), Some((6, "p6")));
+        assert_eq!(buf.pop_next(), Some((7, "p7")));
+        assert_eq!(buf.pop_next(), Some((8, "p8")));
     }
 
     #[test]
