@@ -274,3 +274,35 @@ async fn e2e_lobby_coordinate_clamping_and_unit_bounds() {
 
     udp_handle.abort();
 }
+
+#[test]
+fn e2e_artifact_belt_equip_decay_and_bounds_safety() {
+    use deadzone_server::artifact_belt::{
+        ArtifactBelt, ArtifactBeltError, ArtifactKind, BeltModifiers, EquippedArtifact,
+    };
+
+    let mut belt = ArtifactBelt::<5>::new(2).expect("2 unlocked slots");
+    belt.equip(0, EquippedArtifact::full(ArtifactKind::Medusa))
+        .expect("equip slot 0");
+    belt.equip(1, EquippedArtifact::full(ArtifactKind::Bubble))
+        .expect("equip slot 1");
+
+    // Locked slot must return typed error without panicking
+    assert_eq!(
+        belt.equip(2, EquippedArtifact::full(ArtifactKind::Crystal)),
+        Err(ArtifactBeltError::SlotLocked {
+            slot: 2,
+            unlocked: 2
+        })
+    );
+
+    let mods = belt.aggregate_modifiers();
+    assert_eq!(mods.rad_resist_bps, 3_500);
+    assert_eq!(mods.bleed_resist_bps, 1_200);
+    assert_eq!(mods.rad_emission_per_sec_x100, -250);
+    assert_eq!(mods.carry_weight_grams, 1_000);
+
+    // Decay to 0 -> no passive bonuses
+    belt.tick_decay(10_000);
+    assert_eq!(belt.aggregate_modifiers(), BeltModifiers::ZERO);
+}
