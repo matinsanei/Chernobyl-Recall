@@ -826,4 +826,15 @@ template <WirePacket PayloadT>
     return Vec3i16{clampI16(vx), clampI16(vy), clampI16(vz)};
 }
 
+inline constexpr float kCmToMeters = 0.01f;
+inline constexpr float kMetersToCm = 100.0f;
+
+[[nodiscard]] constexpr float cmToMeters(float cm) noexcept {
+    return cm * kCmToMeters;
+}
+
+[[nodiscard]] constexpr float metersToCm(float meters) noexcept {
+    return meters * kMetersToCm;
+}
+
 } // namespace chernobyl::net
