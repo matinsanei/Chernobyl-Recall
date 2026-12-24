@@ -34,7 +34,6 @@ fn tdd_issue25_unit_parity_sprint_jump_speed_no_false_speedhack() {
 /// Verify 300-player LobbyEngine telemetry & tick latency stay within 60 Hz budget
 /// once hot-path HashMap clones are replaced with flat buffers.
 #[tokio::test]
-#[ignore = "TDD target: zero-alloc flat slot & lag-comp ring buffer (Issue #23)"]
 async fn tdd_issue23_lobby_300_player_p99_tick_budget() {
     let lobby = LobbyEngine::new(99, 300, 60);
     let t = lobby.get_telemetry();
