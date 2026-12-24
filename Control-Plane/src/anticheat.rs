@@ -2,7 +2,7 @@ use std::collections::HashMap;
 use std::time::Instant;
 
 /// Maximum legitimate horizontal sprint + jump + slope tolerance in m/s.
-const MAX_HORIZONTAL_SPEED_MPS: f32 = 14.5;
+const MAX_HORIZONTAL_SPEED_MPS: f32 = 18.0;
 /// Minimum legitimate time between shots in milliseconds per weapon_id.
 pub fn min_shot_interval_ms(weapon_id: u16) -> u64 {
     match weapon_id {

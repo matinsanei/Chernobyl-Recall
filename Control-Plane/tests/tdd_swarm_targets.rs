@@ -16,7 +16,6 @@ use deadzone_server::lobby::LobbyEngine;
 /// Rust `anticheat.rs` currently caps at `14.5` m/s, causing false SPEEDHACK
 /// flags for legitimate sprint+jump+slope movement at 17.5 m/s.
 #[test]
-#[ignore = "TDD target: align MAX_HORIZONTAL_SPEED_MPS to 18.0 m/s (1800 cm/s)"]
 fn tdd_issue25_unit_parity_sprint_jump_speed_no_false_speedhack() {
     let mut ac = PlayerAcState::default();
     let t0 = Instant::now();
