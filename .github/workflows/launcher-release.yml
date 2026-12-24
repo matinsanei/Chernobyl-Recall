@@ -51,17 +51,23 @@ jobs:
         working-directory: .
         run: npm ci
 
-      - name: Ensure Windows native rolldown binding (npm/cli#4828)
+      - name: Ensure Windows native bindings (npm/cli#4828)
         if: matrix.platform == 'windows'
         working-directory: .
         shell: bash
         run: |
-          ROLLDOWN_VER="$(node -e "const fs=require('fs'); for (const p of ['./Launcher-AntiCheat/Launcher/ui/node_modules/rolldown/package.json','./node_modules/rolldown/package.json']) { if (fs.existsSync(p)) { process.stdout.write(require(p).version); break; } }")"
-          if [ -z "$ROLLDOWN_VER" ]; then
-            echo "::error::Could not determine installed rolldown version"
+          read_ver() {
+            node -e "const fs=require('fs'); const pkg=process.argv[1]; for (const p of ['./Launcher-AntiCheat/Launcher/ui/node_modules/'+pkg+'/package.json','./node_modules/'+pkg+'/package.json']) { if (fs.existsSync(p)) { process.stdout.write(require(p).version); break; } }" "$1"
+          }
+          ROLLDOWN_VER="$(read_ver rolldown)"
+          LIGHTNINGCSS_VER="$(read_ver lightningcss)"
+          if [ -z "$ROLLDOWN_VER" ] || [ -z "$LIGHTNINGCSS_VER" ]; then
+            echo "::error::Could not determine installed versions (rolldown='$ROLLDOWN_VER', lightningcss='$LIGHTNINGCSS_VER')"
             exit 1
           fi
-          npm install --no-save --workspace=chernobyl-recall-launcher "@rolldown/binding-win32-x64-msvc@${ROLLDOWN_VER}"
+          npm install --no-save --workspace=chernobyl-recall-launcher \
+            "@rolldown/binding-win32-x64-msvc@${ROLLDOWN_VER}" \
+            "lightningcss-win32-x64-msvc@${LIGHTNINGCSS_VER}"
 
       - name: Build launcher packages
         run: ${{ matrix.build_cmd }}
