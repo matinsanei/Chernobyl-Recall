@@ -1,21 +1,11 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
-import {
-  CheckmarkFilled,
-  Layers,
-  Radar,
-  Reset,
-  Save,
-  Security,
-  Target,
-  Tools,
-  WarningAlt,
-} from '@carbon/icons-react';
+import { CheckmarkFilled, Reset, Save } from '@carbon/icons-react';
 import { apiFetch } from '../api/client';
 
 const PRESETS = {
   assault: {
     id: 'assault',
-    label: 'ASSAULT (AK-74M)',
+    label: 'Assault · AK-74M',
     primary_weapon: 'AK-74M Tactical',
     secondary_weapon: 'Makarov PM',
     armor_suit: 'Sunrise Suit',
@@ -26,7 +16,7 @@ const PRESETS = {
   },
   recon: {
     id: 'recon',
-    label: 'RECON (VSS)',
+    label: 'Recon · VSS',
     primary_weapon: 'VSS Vintorez',
     secondary_weapon: 'PB Silenced',
     armor_suit: 'SEVA Suit',
@@ -37,7 +27,7 @@ const PRESETS = {
   },
   heavy: {
     id: 'heavy',
-    label: 'HEAVY (SVD-M)',
+    label: 'Heavy · SVD-M',
     primary_weapon: 'SVD-M',
     secondary_weapon: 'UDP Compact',
     armor_suit: 'Exoskeleton',
@@ -154,11 +144,11 @@ export default function LoadoutPage({ account, sessionToken, showToast }) {
               anomaly_detector: data.anomaly_detector || 'Bear Detector',
               ...att,
             });
-            setStatusNote('Synced with Control-Plane Armory.');
+            setStatusNote('Synced with cloud armory');
           }
         } catch {
           if (active && !dirtyRef.current) {
-            setStatusNote('Using default armory preset.');
+            setStatusNote('Loaded default armory configuration');
           }
         }
       } else {
@@ -177,7 +167,7 @@ export default function LoadoutPage({ account, sessionToken, showToast }) {
             }));
           }
         } catch {
-          // Ignore malformed localStorage
+          // ignore malformed localStorage
         }
         if (active && !dirtyRef.current) {
           setStatusNote('');
@@ -214,12 +204,12 @@ export default function LoadoutPage({ account, sessionToken, showToast }) {
     const muzzle = MUZZLE_MODS[loadout.muzzle] || {};
     const optic = OPTIC_MODS[loadout.optic] || {};
 
-    return {
-      DMG: clampStat(base.dmg + (muzzle.dmg || 0)),
-      ACC: clampStat(base.acc + (muzzle.acc || 0) + (optic.acc || 0)),
-      MOB: clampStat(base.mob + (armor.mob || 0) + (optic.mob || 0)),
-      STEALTH: clampStat(base.stealth + (armor.stealth || 0) + (muzzle.stealth || 0)),
-    };
+    return [
+      { label: 'Damage', value: clampStat(base.dmg + (muzzle.dmg || 0)) },
+      { label: 'Accuracy', value: clampStat(base.acc + (muzzle.acc || 0) + (optic.acc || 0)) },
+      { label: 'Mobility', value: clampStat(base.mob + (armor.mob || 0) + (optic.mob || 0)) },
+      { label: 'Stealth', value: clampStat(base.stealth + (armor.stealth || 0) + (muzzle.stealth || 0)) },
+    ];
   }, [loadout]);
 
   const applyPreset = (presetKey) => {
@@ -235,7 +225,7 @@ export default function LoadoutPage({ account, sessionToken, showToast }) {
       muzzle: p.muzzle,
       magazine: p.magazine,
     });
-    showToast?.(`PRESET APPLIED: ${p.label}`, 'info');
+    showToast?.(`Applied preset: ${p.label}`, 'info');
   };
 
   const updateField = (field, value) => {
@@ -260,8 +250,8 @@ export default function LoadoutPage({ account, sessionToken, showToast }) {
     if (!isAuthed) {
       localStorage.setItem('cr_guest_loadout', JSON.stringify(payload));
       dirtyRef.current = false;
-      setStatusNote('Loadout saved locally (Guest Mode).');
-      showToast?.('GUEST LOADOUT SAVED LOCALLY', 'success');
+      setStatusNote('Saved locally in this browser');
+      showToast?.('Loadout saved locally', 'success');
       return;
     }
 
@@ -272,30 +262,27 @@ export default function LoadoutPage({ account, sessionToken, showToast }) {
         body: JSON.stringify(payload),
       });
       dirtyRef.current = false;
-      setStatusNote('Loadout saved to Control-Plane.');
-      showToast?.('LOADOUT SAVED TO CONTROL-PLANE', 'success');
+      setStatusNote('Saved to Control-Plane armory');
+      showToast?.('Loadout saved to cloud armory', 'success');
     } catch (err) {
       const msg = err?.message || 'Save failed';
       setStatusNote(`Save failed: ${msg}`);
-      showToast?.(`LOADOUT SAVE FAILED: ${msg}`, 'error');
+      showToast?.(`Save failed: ${msg}`, 'error');
     } finally {
       setSaving(false);
     }
   };
 
   const renderSelect = (id, label, value, options, onChange) => (
-    <div className="rounded-sm border border-white/10 bg-white/[0.02] p-2.5">
-      <label
-        htmlFor={id}
-        className="block text-[10px] font-semibold tracking-widest text-zinc-400 uppercase mb-1"
-      >
+    <div className="space-y-1.5">
+      <label htmlFor={id} className="block text-[12px] font-medium text-white/65">
         {label}
       </label>
       <select
         id={id}
         value={value}
         onChange={(e) => onChange(e.target.value)}
-        className="w-full rounded-sm border border-white/15 bg-[#09090D] px-2.5 py-1.5 text-xs text-white focus:border-[#7303F7] focus:outline-none"
+        className="form-select w-full text-[13px]"
       >
         {options.map((opt) => (
           <option key={opt} value={opt}>
@@ -307,205 +294,183 @@ export default function LoadoutPage({ account, sessionToken, showToast }) {
   );
 
   return (
-    <div className="h-full overflow-y-auto custom-scrollbar px-8 py-4">
-      <div className="max-w-7xl mx-auto space-y-3">
+    <div className="px-5 sm:px-8 py-7">
+      <div className="max-w-6xl mx-auto space-y-6">
         {/* Header */}
-        <div className="flex flex-wrap items-center justify-between gap-3">
-          <div>
-            <div className="text-[10px] font-semibold tracking-widest text-[#C084FC] uppercase">
-              ARMORY // PRE-DROP CONFIGURATION
+        <div className="flex flex-wrap items-end justify-between gap-4">
+          <div className="space-y-2">
+            <div className="flex items-center gap-3">
+              <img
+                src="./playstation/xmb/rename.png"
+                alt=""
+                draggable={false}
+                referrerPolicy="no-referrer"
+                className="h-7 w-7 object-contain opacity-95"
+              />
+              <h1 className="text-2xl font-semibold tracking-tight text-white">
+                Loadout Editor
+              </h1>
             </div>
-            <h1 className="text-xl font-bold tracking-wider text-white uppercase">
-              TACTICAL LOADOUT EDITOR
-            </h1>
+            <div className="xmb-hairline w-64" />
+            <p className="text-[13px] text-white/65">
+              {isAuthed
+                ? 'Pre-drop weapon, suit, and attachment setup synced to your account'
+                : 'Guest mode · changes are saved locally until you sign in'}
+            </p>
           </div>
 
           <button
             type="button"
             onClick={() => applyPreset('assault')}
-            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-sm border border-white/15 bg-white/[0.03] hover:border-white/30 text-xs font-semibold tracking-wider text-zinc-200 uppercase transition"
+            className="btn-secondary btn-small"
           >
             <Reset size={14} />
-            RESET DEFAULT
+            Reset defaults
           </button>
         </div>
 
-        {/* Guest Notice Banner */}
-        {!isAuthed && (
-          <div className="flex items-center gap-2 rounded-sm border border-[#C084FC]/30 bg-[#7303F7]/10 px-3.5 py-2 text-xs text-purple-200">
-            <WarningAlt size={15} className="shrink-0 text-[#C084FC]" />
-            <span>
-              <strong>Guest Mode:</strong> Loadout changes are saved locally in this browser. Sign
-              in to sync your armory with the Control-Plane.
-            </span>
-          </div>
-        )}
+        {/* Presets Segmented Strip */}
+        <div className="flex flex-wrap items-center gap-2">
+          {Object.values(PRESETS).map((preset) => {
+            const isActive = activePresetId === preset.id;
+            return (
+              <button
+                key={preset.id}
+                type="button"
+                onClick={() => applyPreset(preset.id)}
+                className={`inline-flex items-center gap-2 px-4 py-2 rounded-lg text-[13px] font-medium border transition-colors whitespace-nowrap shrink-0 ${
+                  isActive
+                    ? 'bg-white text-[#111410] border-white'
+                    : 'bg-[#10130f]/55 text-white/80 border-white/[0.14] hover:bg-white/10 hover:text-white backdrop-blur-md'
+                }`}
+              >
+                <span>{preset.label}</span>
+                {isActive && <CheckmarkFilled size={14} />}
+              </button>
+            );
+          })}
+        </div>
 
-        {/* Tactical Presets Bar */}
-        <section className="rounded-sm border border-white/10 bg-[#09090D]/80 backdrop-blur-md p-3">
-          <div className="flex items-center gap-2 text-[10px] font-semibold tracking-widest text-zinc-400 uppercase mb-2">
-            <Layers size={13} className="text-[#C084FC]" />
-            TACTICAL PRESETS
-          </div>
-          <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
-            {Object.values(PRESETS).map((preset) => {
-              const isActive = activePresetId === preset.id;
-              return (
-                <button
-                  key={preset.id}
-                  type="button"
-                  onClick={() => applyPreset(preset.id)}
-                  className={`flex items-center justify-between rounded-sm border px-3.5 py-2 text-xs font-bold tracking-wider uppercase transition ${
-                    isActive
-                      ? 'border-[#7303F7] bg-[#7303F7]/20 text-white shadow-[0_0_20px_rgba(115,3,247,0.25)]'
-                      : 'border-white/10 bg-white/[0.02] text-zinc-300 hover:border-white/25 hover:text-white'
-                  }`}
-                >
-                  <span>{preset.label}</span>
-                  {isActive && <CheckmarkFilled size={14} className="text-[#C084FC]" />}
-                </button>
-              );
-            })}
-          </div>
-        </section>
-
-        {/* Main Content: 2-Column Armory Grid + Right Stats Preview */}
-        <div className="grid grid-cols-1 lg:grid-cols-12 gap-4">
-          {/* 2-Column Armory Grid */}
-          <section className="lg:col-span-8 rounded-sm border border-white/10 bg-[#09090D]/85 backdrop-blur-md p-4 space-y-3">
-            <div className="flex items-center gap-2 text-[11px] font-semibold tracking-widest text-zinc-400 uppercase">
-              <Tools size={14} className="text-[#C084FC]" />
-              CORE GEAR &amp; ATTACHMENTS
+        {/* Main 2-Column Glass Grid */}
+        <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-stretch">
+          {/* Left: Gear & Attachments */}
+          <section className="lg:col-span-8 xmb-panel rounded-xl p-6 space-y-6">
+            <div>
+              <h2 className="text-[15px] font-semibold text-white">Core Equipment</h2>
+              <p className="text-[12.5px] text-white/55 mt-0.5">
+                Primary rifle, sidearm, protective suit, and anomaly scanner
+              </p>
             </div>
 
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
               {renderSelect(
                 'lo-primary',
-                'PRIMARY WEAPON',
+                'Primary weapon',
                 loadout.primary_weapon,
                 PRIMARY_OPTIONS,
                 (v) => updateField('primary_weapon', v)
               )}
               {renderSelect(
                 'lo-secondary',
-                'SECONDARY WEAPON',
+                'Secondary weapon',
                 loadout.secondary_weapon,
                 SECONDARY_OPTIONS,
                 (v) => updateField('secondary_weapon', v)
               )}
               {renderSelect(
                 'lo-armor',
-                'ARMOR SUIT',
+                'Armor suit',
                 loadout.armor_suit,
                 ARMOR_OPTIONS,
                 (v) => updateField('armor_suit', v)
               )}
               {renderSelect(
                 'lo-detector',
-                'ANOMALY DETECTOR',
+                'Anomaly detector',
                 loadout.anomaly_detector,
                 DETECTOR_OPTIONS,
                 (v) => updateField('anomaly_detector', v)
               )}
-              <div className="sm:col-span-2 grid grid-cols-1 sm:grid-cols-3 gap-3">
-                {renderSelect('lo-optic', 'OPTIC', loadout.optic, OPTIC_OPTIONS, (v) =>
+            </div>
+
+            <div className="border-t border-white/[0.08] pt-5 space-y-4">
+              <h2 className="text-[15px] font-semibold text-white">Weapon Attachments</h2>
+              <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
+                {renderSelect('lo-optic', 'Optic', loadout.optic, OPTIC_OPTIONS, (v) =>
                   updateField('optic', v)
                 )}
-                {renderSelect('lo-muzzle', 'MUZZLE', loadout.muzzle, MUZZLE_OPTIONS, (v) =>
+                {renderSelect('lo-muzzle', 'Muzzle', loadout.muzzle, MUZZLE_OPTIONS, (v) =>
                   updateField('muzzle', v)
                 )}
-                {renderSelect('lo-magazine', 'MAGAZINE', loadout.magazine, MAGAZINE_OPTIONS, (v) =>
+                {renderSelect('lo-magazine', 'Magazine', loadout.magazine, MAGAZINE_OPTIONS, (v) =>
                   updateField('magazine', v)
                 )}
               </div>
             </div>
           </section>
 
-          {/* Right Weapon Stats Preview Panel */}
-          <aside className="lg:col-span-4 flex flex-col">
-            <section className="rounded-sm border border-white/10 bg-[#09090D]/85 backdrop-blur-md p-4 flex-1 flex flex-col justify-between">
+          {/* Right: Live Ballistics Summary */}
+          <aside className="lg:col-span-4 xmb-panel rounded-xl p-6 flex flex-col justify-between gap-6">
+            <div className="space-y-5">
               <div>
-                <div className="flex items-center gap-2 text-[11px] font-semibold tracking-widest text-zinc-400 uppercase mb-2.5">
-                  <Target size={14} className="text-[#C084FC]" />
-                  WEAPON STATS PREVIEW
+                <div className="text-[12px] text-white/50">Active primary</div>
+                <div className="text-lg font-semibold text-white mt-0.5">
+                  {loadout.primary_weapon}
                 </div>
-
-                <div className="rounded-sm border border-white/10 bg-white/[0.03] p-3 mb-3">
-                  <div className="text-[10px] uppercase tracking-wider text-zinc-400">
-                    EQUIPPED PRIMARY
-                  </div>
-                  <div className="text-sm font-bold text-white mt-0.5">
-                    {loadout.primary_weapon}
-                  </div>
-                  <div className="mt-1.5 flex flex-wrap gap-1 text-[10px] text-[#C084FC]">
-                    <span className="px-1.5 py-0.5 rounded-sm bg-[#7303F7]/15 border border-[#7303F7]/40">
-                      {loadout.optic}
-                    </span>
-                    <span className="px-1.5 py-0.5 rounded-sm bg-[#7303F7]/15 border border-[#7303F7]/40">
-                      {loadout.muzzle}
-                    </span>
-                    <span className="px-1.5 py-0.5 rounded-sm bg-[#7303F7]/15 border border-[#7303F7]/40">
-                      {loadout.magazine}
-                    </span>
-                  </div>
+                <div className="text-[12.5px] text-white/60 mt-1">
+                  {loadout.optic} · {loadout.muzzle} · {loadout.magazine}
                 </div>
+              </div>
 
-                {/* Stat Bars */}
-                <div className="space-y-2 mb-3">
-                  {Object.entries(computedStats).map(([stat, val]) => (
-                    <div key={stat}>
-                      <div className="flex items-center justify-between text-[11px] mb-0.5">
-                        <span className="font-semibold tracking-wider text-zinc-300">{stat}</span>
-                        <span className="font-mono font-bold text-white tabular-nums">{val}</span>
-                      </div>
-                      <div className="h-1.5 w-full rounded-full bg-white/10 overflow-hidden">
-                        <div
-                          className="h-full rounded-full transition-all duration-300"
-                          style={{
-                            width: `${val}%`,
-                            background: 'linear-gradient(90deg, #7303F7 0%, #C084FC 100%)',
-                          }}
-                        />
-                      </div>
+              <div className="border-t border-white/[0.08] pt-4 space-y-3.5">
+                {computedStats.map((stat) => (
+                  <div key={stat.label}>
+                    <div className="flex items-center justify-between text-[12.5px] mb-1.5">
+                      <span className="text-white/75">{stat.label}</span>
+                      <span className="font-mono-tabular font-medium text-white">
+                        {stat.value}
+                      </span>
                     </div>
-                  ))}
-                </div>
-
-                <div className="rounded-sm border border-white/10 bg-white/[0.02] p-2.5 space-y-1 text-xs text-zinc-300 mb-3">
-                  <div className="flex items-center justify-between">
-                    <span className="inline-flex items-center gap-1.5 text-zinc-400">
-                      <Security size={13} className="text-[#C084FC]" /> Armor
-                    </span>
-                    <span className="font-medium text-white">{loadout.armor_suit}</span>
+                    <div className="h-1.5 w-full rounded-full bg-white/[0.12] overflow-hidden">
+                      <div
+                        className="h-full rounded-full bg-[#d9b85c] transition-all duration-300"
+                        style={{ width: `${stat.value}%` }}
+                      />
+                    </div>
                   </div>
-                  <div className="flex items-center justify-between">
-                    <span className="inline-flex items-center gap-1.5 text-zinc-400">
-                      <Radar size={13} className="text-[#C084FC]" /> Detector
-                    </span>
-                    <span className="font-medium text-white">{loadout.anomaly_detector}</span>
-                  </div>
-                </div>
+                ))}
               </div>
 
-              <div className="space-y-2 pt-2.5 border-t border-white/10">
-                {statusNote && (
-                  <div className="text-[11px] text-sky-300 font-medium">{statusNote}</div>
-                )}
-                <button
-                  type="button"
-                  disabled={saving}
-                  onClick={handleSaveLoadout}
-                  className="w-full inline-flex items-center justify-center gap-2 py-2.5 rounded-sm bg-[#7303F7] hover:bg-[#8218ff] disabled:opacity-60 text-xs font-bold tracking-widest text-white uppercase shadow-[0_0_24px_rgba(115,3,247,0.4)] transition"
-                >
-                  <Save size={15} />
-                  {saving
-                    ? 'SAVING...'
-                    : isAuthed
-                    ? 'SAVE LOADOUT'
-                    : 'SAVE LOCALLY (GUEST)'}
-                </button>
+              <div className="border-t border-white/[0.08] pt-4 space-y-2 text-[13px]">
+                <div className="flex items-center justify-between">
+                  <span className="text-white/55">Armor suit</span>
+                  <span className="text-white font-medium">{loadout.armor_suit}</span>
+                </div>
+                <div className="flex items-center justify-between">
+                  <span className="text-white/55">Detector</span>
+                  <span className="text-white font-medium">{loadout.anomaly_detector}</span>
+                </div>
               </div>
-            </section>
+            </div>
+
+            <div className="space-y-2.5 pt-4 border-t border-white/[0.08]">
+              {statusNote && (
+                <div className="text-[12px] text-[#e5c876]">{statusNote}</div>
+              )}
+              <button
+                type="button"
+                disabled={saving}
+                onClick={handleSaveLoadout}
+                className="btn-primary w-full py-2.5"
+              >
+                <Save size={15} />
+                {saving
+                  ? 'Saving...'
+                  : isAuthed
+                    ? 'Save loadout'
+                    : 'Save locally'}
+              </button>
+            </div>
           </aside>
         </div>
       </div>

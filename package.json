@@ -1,0 +1,22 @@
+{
+  "name": "chernobyl-recall-workspace",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "workspaces": [
+    "Launcher-AntiCheat/Launcher/ui"
+  ],
+  "scripts": {
+    "dev": "node server.mjs",
+    "build": "npm --prefix Launcher-AntiCheat/Launcher/ui run build:ui",
+    "start": "NODE_ENV=production node server.mjs",
+    "lint": "node --check server.mjs && node --check controlPlaneStore.mjs && npm --prefix Launcher-AntiCheat/Launcher/ui run build:ui",
+    "test": "node --test controlPlaneStore.test.mjs xmbNav.test.mjs"
+  },
+  "dependencies": {
+    "@paper-design/shaders-react": "0.0.77",
+    "express": "^4.21.2",
+    "motion": "12.42.2",
+    "ws": "^8.18.0"
+  }
+}

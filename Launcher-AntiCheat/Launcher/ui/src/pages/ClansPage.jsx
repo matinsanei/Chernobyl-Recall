@@ -1,14 +1,5 @@
 import React, { useState, useEffect, useCallback } from 'react';
-import {
-  Group,
-  BareMetalServer,
-  Add,
-  Renew,
-  Launch,
-  Locked,
-  CheckmarkFilled,
-  WarningAlt,
-} from '@carbon/icons-react';
+import { Launch, Locked, Renew, WarningAlt } from '@carbon/icons-react';
 import { apiFetch } from '../api/client';
 
 const FACTIONS = ['Loners', 'Duty', 'Freedom', 'Monolith', 'Clear Sky', 'Mercenaries'];
@@ -32,7 +23,6 @@ export default function ClansPage({
   const [loading, setLoading] = useState(true);
   const [fetchError, setFetchError] = useState('');
 
-  // Form state
   const [name, setName] = useState('');
   const [tag, setTag] = useState('');
   const [faction, setFaction] = useState(account?.faction || 'Loners');
@@ -113,7 +103,7 @@ export default function ClansPage({
       await fetchClans();
       setName('');
       setTag('');
-      showToast?.(`CLAN [${created?.tag || trimmedTag}] SERVER ONLINE`, 'success');
+      showToast?.(`Clan [${created?.tag || trimmedTag}] server registered`, 'success');
     } catch (err) {
       setFormError(err?.message || 'Failed to register clan server.');
     } finally {
@@ -134,7 +124,7 @@ export default function ClansPage({
       });
       await onRefreshAccount?.();
       await fetchClans();
-      showToast?.('JOINED CLAN ROSTER', 'success');
+      showToast?.('Joined clan roster', 'success');
     } catch (err) {
       showToast?.(err?.message || 'Failed to join clan', 'error');
     } finally {
@@ -151,7 +141,7 @@ export default function ClansPage({
       });
       await onRefreshAccount?.();
       await fetchClans();
-      showToast?.('LEFT CLAN ROSTER', 'info');
+      showToast?.('Left clan roster', 'info');
     } catch (err) {
       showToast?.(err?.message || 'Failed to leave clan', 'error');
     } finally {
@@ -170,93 +160,79 @@ export default function ClansPage({
       zone: clan.game_mode || 'CLAN_WAR_BR',
       faction: clan.faction,
     });
-    showToast?.(`DEPLOY TARGET SET: [${clan.tag}] ${ip}:${port}`, 'success');
+    showToast?.(`Selected [${clan.tag}] ${ip}:${port}`, 'success');
     onNavigate?.('play');
   };
 
   return (
-    <div className="h-full overflow-y-auto custom-scrollbar px-8 py-6 bg-[#09090D] text-white">
-      <div className="max-w-7xl mx-auto space-y-6">
+    <div className="px-5 sm:px-8 py-7">
+      <div className="max-w-6xl mx-auto space-y-6">
         {/* Header */}
-        <div className="flex flex-wrap items-center justify-between gap-4 border-b border-white/[0.08] pb-4">
-          <div className="flex items-center gap-3">
-            <div className="w-10 h-10 rounded-sm bg-[#7303F7]/20 border border-[#7303F7]/50 flex items-center justify-center text-[#C084FC]">
-              <Group size={22} />
-            </div>
-            <div>
-              <div className="font-space-grotesk text-[11px] tracking-[0.2em] text-[#C084FC] uppercase">
-                FACTION COMMAND // DEDICATED NODES
-              </div>
-              <h1 className="font-space-grotesk text-2xl font-bold tracking-tight text-white">
-                CLAN MASTER &amp; CLAN SERVERS
+        <div className="flex flex-wrap items-end justify-between gap-4">
+          <div className="space-y-2">
+            <div className="flex items-center gap-3">
+              <img
+                src="./playstation/xmb/favorites.png"
+                alt=""
+                draggable={false}
+                referrerPolicy="no-referrer"
+                className="h-7 w-7 object-contain opacity-95"
+              />
+              <h1 className="text-2xl font-semibold tracking-tight text-white">
+                Clan Command
               </h1>
             </div>
+            <div className="xmb-hairline w-64" />
+            <p className="text-[13px] text-white/65">
+              {account?.clan_tag
+                ? `Active roster [${account.clan_tag}] · join or host dedicated clan servers`
+                : 'Join an active faction clan or register a dedicated clan server'}
+            </p>
           </div>
 
-          <div className="flex items-center gap-3">
-            {account?.clan_tag && (
-              <div className="px-3 py-1.5 rounded-sm bg-[#7303F7]/15 border border-[#7303F7]/40 text-xs font-space-grotesk flex items-center gap-2">
-                <CheckmarkFilled size={14} className="text-[#C084FC]" />
-                <span className="text-zinc-300">ACTIVE CLAN:</span>
-                <span className="font-bold text-white">[{account.clan_tag}]</span>
-              </div>
-            )}
-            <button
-              type="button"
-              onClick={fetchClans}
-              disabled={loading}
-              className="btn-secondary text-xs py-2 px-3.5 flex items-center gap-2"
-            >
-              <Renew size={14} className={loading ? 'animate-spin' : ''} />
-              REFRESH
-            </button>
-          </div>
+          <button
+            type="button"
+            onClick={fetchClans}
+            disabled={loading}
+            className="btn-secondary btn-small"
+          >
+            <Renew size={14} className={loading ? 'animate-spin' : ''} />
+            Refresh
+          </button>
         </div>
 
-        {/* Main 12-col tactical grid */}
+        {/* 12-Col Frosted Glass Split */}
         <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
-          {/* Left: Create Clan & Register Dedicated Server */}
-          <div className="lg:col-span-5 bg-[#101016] border border-white/[0.08] rounded-sm p-5 space-y-4">
-            <div className="flex items-center justify-between border-b border-white/[0.06] pb-3">
-              <div className="flex items-center gap-2">
-                <Add size={18} className="text-[#C084FC]" />
-                <h2 className="font-space-grotesk text-sm font-bold tracking-wider uppercase text-white">
-                  CREATE CLAN &amp; REGISTER SERVER
-                </h2>
-              </div>
+          {/* Left: Register Clan Server */}
+          <section className="lg:col-span-5 xmb-panel rounded-xl p-6 space-y-5">
+            <div className="flex items-center justify-between gap-2 pb-3 border-b border-white/[0.08]">
+              <h2 className="text-[15px] font-semibold text-white">
+                Register Clan Server
+              </h2>
               {!isAuthed && (
-                <span className="inline-flex items-center gap-1 text-[11px] font-space-grotesk text-[#C084FC] bg-[#7303F7]/10 border border-[#C084FC]/30 px-2 py-0.5 rounded-sm">
-                  <Locked size={12} />
-                  AUTH REQUIRED
-                </span>
+                <span className="text-[12px] text-[#e5c876]">Sign-in required</span>
               )}
             </div>
 
-            <form onSubmit={handleCreateClan} noValidate className="space-y-3.5">
-              <div className={!isAuthed ? 'opacity-50 pointer-events-none space-y-3.5' : 'space-y-3.5'}>
+            <form onSubmit={handleCreateClan} noValidate className="space-y-4">
+              <div className={!isAuthed ? 'opacity-50 pointer-events-none space-y-4' : 'space-y-4'}>
                 <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
                   <div className="sm:col-span-2">
-                    <label
-                      htmlFor="clan-name"
-                      className="block font-space-grotesk text-[11px] tracking-wider text-zinc-400 mb-1 uppercase"
-                    >
-                      Clan Name
+                    <label htmlFor="clan-name" className="block text-[12px] text-white/65 mb-1.5">
+                      Clan name
                     </label>
                     <input
                       id="clan-name"
                       type="text"
                       value={name}
                       onChange={(e) => setName(e.target.value)}
-                      placeholder="e.g. Monolith Vanguard"
+                      placeholder="Monolith Vanguard"
                       disabled={!isAuthed || creating}
                       className="form-input text-xs w-full"
                     />
                   </div>
                   <div>
-                    <label
-                      htmlFor="clan-tag"
-                      className="block font-space-grotesk text-[11px] tracking-wider text-zinc-400 mb-1 uppercase"
-                    >
+                    <label htmlFor="clan-tag" className="block text-[12px] text-white/65 mb-1.5">
                       Tag (2–6)
                     </label>
                     <input
@@ -274,10 +250,7 @@ export default function ClansPage({
 
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                   <div>
-                    <label
-                      htmlFor="clan-faction"
-                      className="block font-space-grotesk text-[11px] tracking-wider text-zinc-400 mb-1 uppercase"
-                    >
+                    <label htmlFor="clan-faction" className="block text-[12px] text-white/65 mb-1.5">
                       Faction
                     </label>
                     <select
@@ -295,11 +268,8 @@ export default function ClansPage({
                     </select>
                   </div>
                   <div>
-                    <label
-                      htmlFor="clan-mode"
-                      className="block font-space-grotesk text-[11px] tracking-wider text-zinc-400 mb-1 uppercase"
-                    >
-                      Game Mode
+                    <label htmlFor="clan-mode" className="block text-[12px] text-white/65 mb-1.5">
+                      Game mode
                     </label>
                     <select
                       id="clan-mode"
@@ -319,10 +289,7 @@ export default function ClansPage({
 
                 <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
                   <div className="sm:col-span-2">
-                    <label
-                      htmlFor="clan-host"
-                      className="block font-space-grotesk text-[11px] tracking-wider text-zinc-400 mb-1 uppercase"
-                    >
+                    <label htmlFor="clan-host" className="block text-[12px] text-white/65 mb-1.5">
                       Server IP / Host
                     </label>
                     <input
@@ -332,14 +299,11 @@ export default function ClansPage({
                       onChange={(e) => setServerHost(e.target.value)}
                       placeholder="127.0.0.1"
                       disabled={!isAuthed || creating}
-                      className="form-input text-xs w-full tabular-nums"
+                      className="form-input text-xs w-full font-mono-tabular"
                     />
                   </div>
                   <div>
-                    <label
-                      htmlFor="clan-port"
-                      className="block font-space-grotesk text-[11px] tracking-wider text-zinc-400 mb-1 uppercase"
-                    >
+                    <label htmlFor="clan-port" className="block text-[12px] text-white/65 mb-1.5">
                       Port
                     </label>
                     <input
@@ -351,7 +315,7 @@ export default function ClansPage({
                       onChange={(e) => setServerPort(e.target.value)}
                       placeholder="7788"
                       disabled={!isAuthed || creating}
-                      className="form-input text-xs w-full tabular-nums"
+                      className="form-input text-xs w-full font-mono-tabular"
                     />
                   </div>
                 </div>
@@ -360,7 +324,7 @@ export default function ClansPage({
               {formError && (
                 <div
                   role="alert"
-                  className="flex items-center gap-2 text-xs text-red-400 bg-red-500/10 border border-red-500/30 rounded-sm px-3 py-2"
+                  className="flex items-center gap-2 text-xs text-rose-200 bg-rose-500/15 border border-rose-400/30 rounded-lg px-3 py-2"
                 >
                   <WarningAlt size={14} className="shrink-0" />
                   <span>{formError}</span>
@@ -372,58 +336,52 @@ export default function ClansPage({
                   <button
                     type="submit"
                     disabled={creating}
-                    className="btn-primary w-full py-2.5 text-xs font-space-grotesk tracking-wider flex items-center justify-center gap-2"
+                    className="btn-primary w-full py-2.5"
                   >
-                    <BareMetalServer size={15} />
-                    {creating ? 'CREATING...' : 'CREATE CLAN SERVER'}
+                    {creating ? 'Creating...' : 'Create clan server'}
                   </button>
                 ) : (
                   <button
                     type="button"
                     onClick={() => onOpenAuth?.('login')}
-                    className="btn-primary w-full py-2.5 text-xs font-space-grotesk tracking-wider flex items-center justify-center gap-2"
+                    className="btn-primary w-full py-2.5"
                   >
-                    <Locked size={15} />
-                    SIGN IN TO CREATE CLAN
+                    <Locked size={14} />
+                    Sign in to create clan
                   </button>
                 )}
               </div>
             </form>
-          </div>
+          </section>
 
-          {/* Right: Full Clan Servers Directory */}
-          <div className="lg:col-span-7 bg-[#101016] border border-white/[0.08] rounded-sm p-5 space-y-4">
-            <div className="flex items-center justify-between border-b border-white/[0.06] pb-3">
-              <div className="flex items-center gap-2">
-                <BareMetalServer size={18} className="text-[#C084FC]" />
-                <h2 className="font-space-grotesk text-sm font-bold tracking-wider uppercase text-white">
-                  CLAN SERVERS DIRECTORY
-                </h2>
-              </div>
-              <span className="font-space-grotesk text-xs text-zinc-400 tabular-nums">
-                {clans.length} REGISTERED {clans.length === 1 ? 'NODE' : 'NODES'}
+          {/* Right: Clan Servers Directory */}
+          <section className="lg:col-span-7 xmb-panel rounded-xl overflow-hidden">
+            <div className="px-6 py-4 border-b border-white/[0.08] flex items-center justify-between">
+              <h2 className="text-[15px] font-semibold text-white">
+                Clan Servers Directory
+              </h2>
+              <span className="text-[12.5px] text-white/55 font-mono-tabular">
+                {clans.length} {clans.length === 1 ? 'server' : 'servers'}
               </span>
             </div>
 
             {fetchError && (
-              <div className="flex items-center gap-2 text-xs text-red-400 bg-red-500/10 border border-red-500/30 rounded-sm px-3 py-2">
+              <div className="m-4 flex items-center gap-2 text-xs text-rose-200 bg-rose-500/15 border border-rose-400/30 rounded-lg px-3 py-2">
                 <WarningAlt size={14} className="shrink-0" />
-                <span>Control-Plane offline or unreachable: {fetchError}</span>
+                <span>Control-Plane unreachable: {fetchError}</span>
               </div>
             )}
 
             {loading ? (
-              <div className="py-12 text-center text-xs text-zinc-400 font-space-grotesk tracking-wider">
-                SCANNING ZONE CLAN NODES...
+              <div className="py-12 text-center text-[13px] text-white/55">
+                Loading registered clan servers...
               </div>
             ) : clans.length === 0 ? (
-              <div className="py-12 text-center border border-dashed border-white/[0.08] rounded-sm">
-                <p className="text-xs text-zinc-400 font-space-grotesk">
-                  No clan servers registered yet. Create the first dedicated clan node.
-                </p>
+              <div className="py-12 px-6 text-center text-[13px] text-white/55">
+                No clan servers registered yet. Create the first dedicated clan server on the left.
               </div>
             ) : (
-              <div className="space-y-3">
+              <div className="divide-y divide-white/[0.07]">
                 {clans.map((c) => {
                   const isMember = myClanId === c.id;
                   const isBusy = actionClanId === c.id;
@@ -435,79 +393,89 @@ export default function ClansPage({
                   return (
                     <div
                       key={c.id}
-                      className={`p-4 rounded-sm border transition-colors ${
-                        isSelected
-                          ? 'bg-[#7303F7]/10 border-[#7303F7]/60'
-                          : 'bg-white/[0.02] border-white/[0.07] hover:border-white/20'
+                      className={`px-6 py-4 flex flex-wrap items-center justify-between gap-4 transition-colors hover:bg-white/[0.03] ${
+                        isSelected ? 'bg-[#d9b85c]/[0.08]' : ''
                       }`}
                     >
-                      <div className="flex flex-wrap items-center justify-between gap-3">
-                        <div className="space-y-1 min-w-0">
-                          <div className="flex flex-wrap items-center gap-2">
-                            <span className="font-space-grotesk text-xs font-bold px-2 py-0.5 rounded-sm bg-[#7303F7]/25 border border-[#7303F7]/50 text-[#C084FC]">
-                              [{c.tag}]
-                            </span>
-                            <span className="font-semibold text-sm text-white truncate">
-                              {c.name}
-                            </span>
-                            <span className="badge badge-purple text-[11px]">{c.faction}</span>
-                            {isMember && (
-                              <span className="text-[10px] font-space-grotesk font-bold px-1.5 py-0.5 rounded-sm bg-sky-500/15 text-sky-300 border border-sky-400/35">
-                                YOUR CLAN
+                      <div className="space-y-1 min-w-0">
+                        <div className="flex flex-wrap items-center gap-2">
+                          <span className="font-mono-tabular text-[12.5px] font-semibold text-[#e5c876]">
+                            [{c.tag}]
+                          </span>
+                          <span className="font-semibold text-[14.5px] text-white truncate">
+                            {c.name}
+                          </span>
+                          <span aria-hidden="true" className="text-white/30">
+                            ·
+                          </span>
+                          <span className="text-[12.5px] text-white/65">{c.faction}</span>
+                          {isMember && (
+                            <>
+                              <span aria-hidden="true" className="text-white/30">
+                                ·
                               </span>
-                            )}
-                          </div>
-                          <div className="flex flex-wrap items-center gap-3 text-xs text-zinc-400 font-space-grotesk tabular-nums">
-                            <span>
-                              {c.server_host}:{c.server_port}
-                            </span>
-                            <span>·</span>
-                            <span className="text-zinc-300">{c.game_mode || 'BR_SOLO'}</span>
-                            <span>·</span>
-                            <span>{c.member_count ?? 1} members</span>
-                            <span>·</span>
-                            <span className="text-[#C084FC]">
-                              {c.current_players ?? 0}/{c.max_players ?? 100} online
-                            </span>
-                          </div>
-                        </div>
-
-                        <div className="flex items-center gap-2 shrink-0">
-                          {isMember ? (
-                            <button
-                              type="button"
-                              disabled={isBusy}
-                              onClick={() => handleLeaveClan(c.id)}
-                              className="btn-secondary text-xs py-1.5 px-3"
-                            >
-                              {isBusy ? '...' : 'LEAVE'}
-                            </button>
-                          ) : (
-                            <button
-                              type="button"
-                              disabled={isBusy}
-                              onClick={() => handleJoinClan(c.id)}
-                              className="btn-outline text-xs py-1.5 px-3"
-                            >
-                              {isBusy ? '...' : 'JOIN'}
-                            </button>
+                              <span className="text-[12px] text-emerald-300 font-medium">
+                                Member
+                              </span>
+                            </>
                           )}
+                        </div>
+                        <div className="flex flex-wrap items-center gap-2 text-[12.5px] text-white/55 font-mono-tabular">
+                          <span>
+                            {c.server_host}:{c.server_port}
+                          </span>
+                          <span aria-hidden="true" className="text-white/30">
+                            ·
+                          </span>
+                          <span>{c.game_mode || 'BR_SOLO'}</span>
+                          <span aria-hidden="true" className="text-white/30">
+                            ·
+                          </span>
+                          <span>{c.member_count ?? 1} members</span>
+                          <span aria-hidden="true" className="text-white/30">
+                            ·
+                          </span>
+                          <span className="text-white/80">
+                            {c.current_players ?? 0}/{c.max_players ?? 100} online
+                          </span>
+                        </div>
+                      </div>
+
+                      <div className="flex items-center gap-2 shrink-0">
+                        {isMember ? (
                           <button
                             type="button"
-                            onClick={() => handleDeploy(c)}
-                            className="btn-primary text-xs py-1.5 px-3.5 flex items-center gap-1.5"
+                            disabled={isBusy}
+                            onClick={() => handleLeaveClan(c.id)}
+                            className="btn-secondary btn-small"
                           >
-                            <Launch size={13} />
-                            DEPLOY TO SERVER
+                            {isBusy ? '...' : 'Leave'}
                           </button>
-                        </div>
+                        ) : (
+                          <button
+                            type="button"
+                            disabled={isBusy}
+                            onClick={() => handleJoinClan(c.id)}
+                            className="btn-outline btn-small"
+                          >
+                            {isBusy ? '...' : 'Join'}
+                          </button>
+                        )}
+                        <button
+                          type="button"
+                          onClick={() => handleDeploy(c)}
+                          className="btn-primary btn-small"
+                        >
+                          <Launch size={13} />
+                          Select
+                        </button>
                       </div>
                     </div>
                   );
                 })}
               </div>
             )}
-          </div>
+          </section>
         </div>
       </div>
     </div>

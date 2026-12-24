@@ -1,14 +1,5 @@
 import React, { useMemo, useState } from 'react';
-import {
-  CheckmarkFilled,
-  Currency,
-  Filter,
-  Locked,
-  ShoppingCart,
-  StarFilled,
-  Tag,
-  Unlocked,
-} from '@carbon/icons-react';
+import { CheckmarkFilled, Locked } from '@carbon/icons-react';
 import {
   getCredits,
   getEquippedBlueprint,
@@ -22,8 +13,8 @@ const BLUEPRINTS = [
   {
     id: 'ak74m-frost',
     name: 'AK-74M "Pripyat Frost"',
-    category: 'ASSAULT RIFLE',
-    rarity: 'TACTICAL',
+    category: 'Assault Rifle',
+    rarity: 'Tactical',
     price: 0,
     dmg: 72,
     acc: 78,
@@ -33,8 +24,8 @@ const BLUEPRINTS = [
   {
     id: 'vss-whisper',
     name: 'VSS "Monolith Whisper"',
-    category: 'MARKSMAN / SUPPRESSED',
-    rarity: 'EPIC',
+    category: 'Marksman · Suppressed',
+    rarity: 'Epic',
     price: 850,
     dmg: 84,
     acc: 92,
@@ -44,8 +35,8 @@ const BLUEPRINTS = [
   {
     id: 'svdm-rail',
     name: 'SVD-M "Duga Rail"',
-    category: 'SNIPER RIFLE',
-    rarity: 'EPIC',
+    category: 'Sniper Rifle',
+    rarity: 'Epic',
     price: 1200,
     dmg: 96,
     acc: 95,
@@ -55,8 +46,8 @@ const BLUEPRINTS = [
   {
     id: 'pkm-heavy',
     name: 'PKM "Exoskeleton Heavy"',
-    category: 'LIGHT MACHINE GUN',
-    rarity: 'EPIC',
+    category: 'Light Machine Gun',
+    rarity: 'Epic',
     price: 1500,
     dmg: 92,
     acc: 64,
@@ -66,8 +57,8 @@ const BLUEPRINTS = [
   {
     id: 'gauss-proto',
     name: 'Gauss "Zone Prototype"',
-    category: 'EXPERIMENTAL RAIL',
-    rarity: 'LEGENDARY',
+    category: 'Experimental Rail',
+    rarity: 'Legendary',
     price: 2200,
     dmg: 99,
     acc: 99,
@@ -77,8 +68,8 @@ const BLUEPRINTS = [
   {
     id: 'asval-redforest',
     name: 'AS Val "Red Forest"',
-    category: 'SPECIAL CARBINE',
-    rarity: 'LEGENDARY',
+    category: 'Special Carbine',
+    rarity: 'Legendary',
     price: 1950,
     dmg: 86,
     acc: 87,
@@ -87,26 +78,7 @@ const BLUEPRINTS = [
   },
 ];
 
-const RARITY_FILTERS = ['ALL', 'TACTICAL', 'EPIC', 'LEGENDARY'];
-
-function getRarityStyles(rarity) {
-  if (rarity === 'LEGENDARY') {
-    return {
-      badge: 'border-[#C084FC]/60 bg-[#7303F7]/25 text-purple-100',
-      border: 'hover:border-[#C084FC]/60',
-    };
-  }
-  if (rarity === 'EPIC') {
-    return {
-      badge: 'border-[#C084FC]/50 bg-[#7303F7]/20 text-[#C084FC]',
-      border: 'hover:border-[#C084FC]/50',
-    };
-  }
-  return {
-    badge: 'border-sky-400/40 bg-sky-500/10 text-sky-200',
-    border: 'hover:border-sky-400/40',
-  };
-}
+const RARITY_FILTERS = ['All', 'Tactical', 'Epic', 'Legendary'];
 
 export default function ShopPage({ showToast }) {
   const [credits, setCreditsState] = useState(() => {
@@ -123,17 +95,17 @@ export default function ShopPage({ showToast }) {
     () => getEquippedBlueprint() || 'ak74m-frost'
   );
 
-  const [rarityFilter, setRarityFilter] = useState('ALL');
+  const [rarityFilter, setRarityFilter] = useState('All');
 
   const filteredBlueprints = useMemo(() => {
-    if (rarityFilter === 'ALL') return BLUEPRINTS;
+    if (rarityFilter === 'All') return BLUEPRINTS;
     return BLUEPRINTS.filter((b) => b.rarity === rarityFilter);
   }, [rarityFilter]);
 
   const handleUnlock = (blueprint) => {
     if (owned.includes(blueprint.id)) return;
     if (credits < blueprint.price) {
-      showToast?.('INSUFFICIENT ZONE CREDITS (ZC)', 'warning');
+      showToast?.('Insufficient Zone Credits (ZC)', 'warning');
       return;
     }
 
@@ -145,169 +117,155 @@ export default function ShopPage({ showToast }) {
     setCreditsState(nextCredits);
     setOwnedState(nextOwned);
 
-    showToast?.(`UNLOCKED ${blueprint.name} (-${blueprint.price} ZC)`, 'success');
+    showToast?.(`Unlocked ${blueprint.name} (-${blueprint.price} ZC)`, 'success');
   };
 
   const handleEquip = (blueprint) => {
     if (!owned.includes(blueprint.id)) return;
     setEquippedBlueprint(blueprint.id);
     setEquippedState(blueprint.id);
-    showToast?.(`EQUIPPED ${blueprint.name}`, 'success');
+    showToast?.(`Equipped ${blueprint.name}`, 'success');
   };
 
   const renderStatBar = (label, value) => (
-    <div key={label} className="flex items-center gap-2.5 text-xs">
-      <span className="w-8 font-semibold tracking-wider text-zinc-400">{label}</span>
-      <div className="h-1.5 flex-1 rounded-full bg-white/10 overflow-hidden">
+    <div key={label} className="flex items-center gap-3 text-[12px]">
+      <span className="w-14 text-white/55">{label}</span>
+      <div className="h-1 flex-1 rounded-full bg-white/[0.12] overflow-hidden">
         <div
-          className="h-full rounded-full transition-all duration-300"
-          style={{
-            width: `${value}%`,
-            background: 'linear-gradient(90deg, #7303F7 0%, #C084FC 100%)',
-          }}
+          className="h-full rounded-full bg-[#d9b85c] transition-all duration-300"
+          style={{ width: `${value}%` }}
         />
       </div>
-      <span className="w-6 text-right font-mono font-bold text-white tabular-nums">{value}</span>
+      <span className="w-6 text-right font-mono-tabular text-white/90">{value}</span>
     </div>
   );
 
   return (
-    <div className="h-full overflow-y-auto custom-scrollbar px-8 py-6">
-      <div className="max-w-7xl mx-auto space-y-6">
-        {/* Header + Zone Credits */}
-        <div className="flex flex-wrap items-center justify-between gap-4">
-          <div>
-            <div className="flex items-center gap-2 text-[11px] font-semibold tracking-widest text-[#C084FC] uppercase mb-1">
-              <ShoppingCart size={14} />
-              BLACK MARKET // SIDOROVICH EXCHANGE
+    <div className="px-5 sm:px-8 py-7">
+      <div className="max-w-6xl mx-auto space-y-6">
+        {/* Header + Credits */}
+        <div className="flex flex-wrap items-end justify-between gap-4">
+          <div className="space-y-2">
+            <div className="flex items-center gap-3">
+              <img
+                src="./playstation/xmb/add-favorite.png"
+                alt=""
+                draggable={false}
+                referrerPolicy="no-referrer"
+                className="h-7 w-7 object-contain opacity-95"
+              />
+              <h1 className="text-2xl font-semibold tracking-tight text-white">
+                Weapon Blueprints
+              </h1>
             </div>
-            <h1 className="text-2xl font-bold tracking-wider text-white uppercase">
-              WEAPON BLUEPRINTS
-            </h1>
+            <div className="xmb-hairline w-64" />
+            <p className="text-[13px] text-white/65">
+              Sidorovich exchange · unlock and equip field-tested weapon configurations
+            </p>
           </div>
 
-          <div className="flex items-center gap-3 rounded-sm border border-[#7303F7]/50 bg-[#7303F7]/15 px-4 py-2.5 shadow-[0_0_20px_rgba(115,3,247,0.2)]">
-            <Currency size={18} className="text-[#C084FC]" />
-            <div>
-              <div className="text-[10px] uppercase tracking-widest text-zinc-300">
-                ZONE CREDITS
-              </div>
-              <div className="text-base font-bold font-mono text-white tabular-nums">
-                {credits.toLocaleString()} <span className="text-[#C084FC]">ZC</span>
-              </div>
+          <div className="text-right">
+            <div className="text-[11.5px] text-white/50">Zone Credits</div>
+            <div className="text-xl font-semibold font-mono-tabular text-white">
+              {credits.toLocaleString()}{' '}
+              <span className="text-sm font-medium text-[#d9b85c]">ZC</span>
             </div>
           </div>
         </div>
 
-        {/* Rarity Filter Bar */}
-        <div className="flex flex-wrap items-center justify-between gap-3 rounded-sm border border-white/10 bg-[#09090D]/80 backdrop-blur-md px-4 py-3">
-          <div className="flex items-center gap-2 text-xs font-semibold tracking-widest text-zinc-400 uppercase">
-            <Filter size={15} className="text-[#C084FC]" />
-            RARITY FILTER
-          </div>
-
-          <div className="flex flex-wrap items-center gap-2">
-            {RARITY_FILTERS.map((r) => {
-              const active = rarityFilter === r;
-              return (
-                <button
-                  key={r}
-                  type="button"
-                  onClick={() => setRarityFilter(r)}
-                  className={`px-3.5 py-1.5 rounded-sm border text-xs font-bold tracking-wider uppercase transition ${
-                    active
-                      ? 'border-[#7303F7] bg-[#7303F7] text-white shadow-[0_0_14px_rgba(115,3,247,0.4)]'
-                      : 'border-white/15 bg-white/[0.03] text-zinc-300 hover:border-white/30 hover:text-white'
-                  }`}
-                >
-                  {r}
-                </button>
-              );
-            })}
-          </div>
+        {/* Rarity Segmented Filter */}
+        <div className="flex flex-wrap items-center gap-2">
+          {RARITY_FILTERS.map((r) => {
+            const active = rarityFilter === r;
+            return (
+              <button
+                key={r}
+                type="button"
+                onClick={() => setRarityFilter(r)}
+                className={`px-3.5 py-1.5 rounded-lg text-[13px] font-medium border transition-colors whitespace-nowrap shrink-0 ${
+                  active
+                    ? 'bg-white text-[#111410] border-white'
+                    : 'bg-[#10130f]/55 text-white/75 border-white/[0.14] hover:bg-white/10 hover:text-white backdrop-blur-md'
+                }`}
+              >
+                {r}
+              </button>
+            );
+          })}
         </div>
 
-        {/* 3-Column Blueprint Grid */}
+        {/* 3-Column Frosted Glass Grid */}
         <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-5">
           {filteredBlueprints.map((w) => {
             const isOwned = owned.includes(w.id);
             const isEquipped = equipped === w.id;
             const canAfford = credits >= w.price;
-            const rarityStyle = getRarityStyles(w.rarity);
 
             return (
               <article
                 key={w.id}
-                className={`flex flex-col justify-between rounded-sm border bg-[#09090D]/85 backdrop-blur-md p-5 transition ${
-                  isEquipped
-                    ? 'border-[#7303F7] shadow-[0_0_24px_rgba(115,3,247,0.22)]'
-                    : `border-white/10 ${rarityStyle.border}`
+                className={`xmb-panel rounded-xl p-5 flex flex-col justify-between transition-colors ${
+                  isEquipped ? 'border-[#d9b85c]/65' : 'hover:border-white/25'
                 }`}
               >
                 <div>
-                  <div className="flex items-start justify-between gap-2 mb-2">
-                    <div>
-                      <h2 className="text-base font-bold text-white leading-snug">{w.name}</h2>
-                      <div className="text-[11px] font-semibold tracking-wider text-zinc-400 uppercase mt-0.5">
-                        {w.category}
-                      </div>
-                    </div>
-                    <span
-                      className={`shrink-0 inline-flex items-center gap-1 px-2 py-0.5 rounded-sm border text-[10px] font-bold tracking-wider uppercase ${rarityStyle.badge}`}
-                    >
-                      {w.rarity === 'LEGENDARY' && <StarFilled size={10} />}
+                  <div className="text-[12px] text-white/55">
+                    <span>{w.category}</span>
+                    <span aria-hidden="true" className="mx-1.5 text-white/30">
+                      ·
+                    </span>
+                    <span className={w.rarity === 'Legendary' ? 'text-[#e5c876]' : 'text-white/75'}>
                       {w.rarity}
                     </span>
                   </div>
+                  <h2 className="text-[16px] font-semibold text-white mt-1 leading-snug">
+                    {w.name}
+                  </h2>
 
-                  <p className="text-xs text-zinc-400 leading-relaxed mb-4">{w.description}</p>
+                  <p className="text-[13px] text-white/65 leading-relaxed mt-2 mb-5">
+                    {w.description}
+                  </p>
 
                   <div className="space-y-2 mb-5">
-                    {renderStatBar('DMG', w.dmg)}
-                    {renderStatBar('ACC', w.acc)}
-                    {renderStatBar('ROF', w.rof)}
+                    {renderStatBar('Damage', w.dmg)}
+                    {renderStatBar('Accuracy', w.acc)}
+                    {renderStatBar('Fire rate', w.rof)}
                   </div>
                 </div>
 
-                <div className="flex items-center justify-between gap-3 pt-3.5 border-t border-white/10">
-                  <div className="inline-flex items-center gap-1.5 text-xs font-mono font-bold tabular-nums">
+                <div className="flex items-center justify-between gap-3 pt-4 border-t border-white/[0.08]">
+                  <div className="text-[13px] font-mono-tabular">
                     {isOwned ? (
-                      <span className="inline-flex items-center gap-1 text-sky-300">
-                        <Unlocked size={14} /> UNLOCKED
-                      </span>
+                      <span className="text-emerald-300">Owned</span>
                     ) : (
-                      <span className="inline-flex items-center gap-1 text-[#C084FC]">
-                        <Tag size={14} /> {w.price.toLocaleString()} ZC
+                      <span className="text-white/90 font-medium">
+                        {w.price.toLocaleString()} ZC
                       </span>
                     )}
                   </div>
 
                   {isEquipped ? (
-                    <button
-                      type="button"
-                      disabled
-                      className="inline-flex items-center gap-1.5 px-4 py-2 rounded-sm border border-[#7303F7] bg-[#7303F7]/20 text-xs font-bold tracking-wider text-[#C084FC] uppercase cursor-default"
-                    >
+                    <span className="inline-flex items-center gap-1.5 text-[12.5px] font-medium text-[#e5c876]">
                       <CheckmarkFilled size={14} />
-                      EQUIPPED
-                    </button>
+                      Equipped
+                    </span>
                   ) : isOwned ? (
                     <button
                       type="button"
                       onClick={() => handleEquip(w)}
-                      className="inline-flex items-center gap-1.5 px-4 py-2 rounded-sm border border-white/20 bg-white/[0.05] hover:border-[#C084FC] hover:bg-[#7303F7]/20 text-xs font-bold tracking-wider text-white uppercase transition"
+                      className="btn-secondary btn-small"
                     >
-                      EQUIP
+                      Equip
                     </button>
                   ) : (
                     <button
                       type="button"
                       disabled={!canAfford}
                       onClick={() => handleUnlock(w)}
-                      className="inline-flex items-center gap-1.5 px-4 py-2 rounded-sm bg-[#7303F7] hover:bg-[#8218ff] disabled:bg-white/10 disabled:text-zinc-500 disabled:cursor-not-allowed text-xs font-bold tracking-wider text-white uppercase transition"
+                      className="btn-primary btn-small"
                     >
-                      <Locked size={13} />
-                      UNLOCK
+                      <Locked size={12} />
+                      Unlock
                     </button>
                   )}
                 </div>

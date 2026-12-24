@@ -1,15 +1,5 @@
 import React, { useState, useEffect } from 'react';
-import {
-  Settings,
-  ConnectionSignal,
-  Terminal,
-  Security,
-  Save,
-  Reset,
-  Folder,
-  CheckmarkFilled,
-  WarningAlt,
-} from '@carbon/icons-react';
+import { CheckmarkFilled, Folder, Reset, Save, WarningAlt } from '@carbon/icons-react';
 import { getApiBase, setApiBase, loadSettings, saveSettings, getElectronAPI } from '../api/client';
 
 const DEFAULT_SETTINGS = {
@@ -81,7 +71,9 @@ function mapFlatToDesktop(flat, masterServerUrl) {
 }
 
 export default function SettingsPage({ showToast }) {
-  const [masterServer, setMasterServer] = useState(() => getApiBase() || 'http://127.0.0.1:8088');
+  const defaultOrigin =
+    typeof window !== 'undefined' ? window.location.origin : 'http://127.0.0.1:3000';
+  const [masterServer, setMasterServer] = useState(() => getApiBase() || defaultOrigin);
   const [settings, setSettings] = useState(() => {
     const stored = loadSettings();
     return {
@@ -90,9 +82,9 @@ export default function SettingsPage({ showToast }) {
       gameDirectory: stored.gameDirectory || stored.gameDir || DEFAULT_SETTINGS.gameDirectory,
     };
   });
-  const [pingStatus, setPingStatus] = useState(null); // { ok, text }
+  const [pingStatus, setPingStatus] = useState(null);
   const [pinging, setPinging] = useState(false);
-  const [verifyStatus, setVerifyStatus] = useState(null); // { ok, text }
+  const [verifyStatus, setVerifyStatus] = useState(null);
   const [verifying, setVerifying] = useState(false);
 
   useEffect(() => {
@@ -125,20 +117,22 @@ export default function SettingsPage({ showToast }) {
   const handleTestPing = async () => {
     const raw = masterServer.trim();
     if (!raw) return;
-    const base = raw.startsWith('http') ? raw.replace(/\/$/, '') : `http://${raw.replace(/\/$/, '')}`;
+    const base = raw.startsWith('http')
+      ? raw.replace(/\/$/, '')
+      : `http://${raw.replace(/\/$/, '')}`;
     setPinging(true);
     setPingStatus(null);
     const t0 = performance.now();
     try {
       const res = await fetch(`${base}/health`, { method: 'GET' });
-      const ms = Math.round(performance.now() - t0);
+      const ms = Math.max(1, Math.round(performance.now() - t0));
       if (res.ok) {
-        setPingStatus({ ok: true, text: `ONLINE // ${ms}ms` });
+        setPingStatus({ ok: true, text: `Reachable · ${ms}ms` });
       } else {
         setPingStatus({ ok: false, text: `HTTP ${res.status}` });
       }
     } catch (err) {
-      setPingStatus({ ok: false, text: err?.message || 'UNREACHABLE' });
+      setPingStatus({ ok: false, text: err?.message || 'Unreachable' });
     } finally {
       setPinging(false);
     }
@@ -154,7 +148,7 @@ export default function SettingsPage({ showToast }) {
         const ok = Boolean(res?.valid ?? res?.found ?? res === true);
         setVerifyStatus({
           ok,
-          text: res?.message || (ok ? 'GAME EXECUTABLE VERIFIED' : 'EXECUTABLE NOT FOUND'),
+          text: res?.message || (ok ? 'Game executable verified' : 'Executable not found'),
         });
       } else {
         setVerifyStatus({
@@ -183,11 +177,11 @@ export default function SettingsPage({ showToast }) {
         const desktopPayload = mapFlatToDesktop(settings, normalizedMaster);
         const res = await electronAPI.saveSettings(desktopPayload);
         if (res?.success === false) {
-          showToast?.(res?.error || 'FAILED TO SAVE CONFIGURATION', 'error');
+          showToast?.(res?.error || 'Failed to save configuration', 'error');
           return;
         }
       } catch (err) {
-        showToast?.(err?.message || 'FAILED TO SAVE CONFIGURATION', 'error');
+        showToast?.(err?.message || 'Failed to save configuration', 'error');
         return;
       }
     }
@@ -197,23 +191,23 @@ export default function SettingsPage({ showToast }) {
       setMasterServer(normalizedMaster);
     }
     saveSettings({ ...settings, gameDir: settings.gameDirectory });
-    showToast?.('CONFIGURATION SAVED', 'success');
+    showToast?.('Settings saved', 'success');
   };
 
   const handleReset = async () => {
     const fresh = { ...DEFAULT_SETTINGS };
-    const defaultMaster = 'http://127.0.0.1:8088';
+    const defaultMaster = defaultOrigin;
 
     const electronAPI = getElectronAPI?.();
     if (electronAPI?.saveSettings) {
       try {
         const res = await electronAPI.saveSettings(mapFlatToDesktop(fresh, defaultMaster));
         if (res?.success === false) {
-          showToast?.(res?.error || 'FAILED TO RESET CONFIGURATION', 'error');
+          showToast?.(res?.error || 'Failed to reset configuration', 'error');
           return;
         }
       } catch (err) {
-        showToast?.(err?.message || 'FAILED TO RESET CONFIGURATION', 'error');
+        showToast?.(err?.message || 'Failed to reset configuration', 'error');
         return;
       }
     }
@@ -227,66 +221,57 @@ export default function SettingsPage({ showToast }) {
     saveSettings({ ...fresh, gameDir: fresh.gameDirectory });
     setPingStatus(null);
     setVerifyStatus(null);
-    showToast?.('SETTINGS RESET TO DEFAULTS', 'info');
+    showToast?.('Settings reset to defaults', 'info');
   };
 
   return (
-    <div className="h-full overflow-y-auto custom-scrollbar px-8 py-6 bg-[#09090D] text-white">
-      <div className="max-w-7xl mx-auto space-y-6">
+    <div className="px-5 sm:px-8 py-7">
+      <div className="max-w-6xl mx-auto space-y-6">
         {/* Header */}
-        <div className="flex flex-wrap items-center justify-between gap-4 border-b border-white/[0.08] pb-4">
-          <div className="flex items-center gap-3">
-            <div className="w-10 h-10 rounded-sm bg-[#7303F7]/20 border border-[#7303F7]/50 flex items-center justify-center text-[#C084FC]">
-              <Settings size={22} />
-            </div>
-            <div>
-              <div className="font-space-grotesk text-[11px] tracking-[0.2em] text-[#C084FC] uppercase">
-                LAUNCHER // ENGINE &amp; SECURITY
-              </div>
-              <h1 className="font-space-grotesk text-2xl font-bold tracking-tight text-white">
-                SYSTEM &amp; ENGINE SETTINGS
+        <div className="flex flex-wrap items-end justify-between gap-4">
+          <div className="space-y-2">
+            <div className="flex items-center gap-3">
+              <img
+                src="./playstation/xmb/settings.png"
+                alt=""
+                draggable={false}
+                referrerPolicy="no-referrer"
+                className="h-7 w-7 object-contain opacity-95"
+              />
+              <h1 className="text-2xl font-semibold tracking-tight text-white">
+                System &amp; Engine Settings
               </h1>
             </div>
+            <div className="xmb-hairline w-64" />
+            <p className="text-[13px] text-white/65">
+              Network endpoints, UE 5.5.4 rendering budgets, and Zone-Shield integrity preferences
+            </p>
           </div>
 
-          <div className="flex items-center gap-3">
-            <button
-              type="button"
-              onClick={handleReset}
-              className="btn-secondary text-xs py-2 px-4 flex items-center gap-2"
-            >
+          <div className="flex items-center gap-2.5">
+            <button type="button" onClick={handleReset} className="btn-secondary btn-small">
               <Reset size={14} />
-              RESET TO DEFAULTS
+              Reset defaults
             </button>
-            <button
-              type="button"
-              onClick={handleSave}
-              className="btn-primary text-xs py-2 px-4 flex items-center gap-2"
-            >
+            <button type="button" onClick={handleSave} className="btn-primary btn-small">
               <Save size={14} />
-              SAVE CONFIGURATION
+              Save settings
             </button>
           </div>
         </div>
 
-        {/* 2-Column Grid */}
+        {/* 2-Column Frosted Glass Grid */}
         <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
           {/* Network Configuration */}
-          <section className="bg-[#101016] border border-white/[0.08] rounded-sm p-5 space-y-4">
-            <div className="flex items-center gap-2 border-b border-white/[0.06] pb-3">
-              <ConnectionSignal size={18} className="text-[#C084FC]" />
-              <h2 className="font-space-grotesk text-sm font-bold tracking-wider uppercase text-white">
-                NETWORK CONFIGURATION
-              </h2>
+          <section className="xmb-panel rounded-xl p-6 space-y-5">
+            <div className="pb-3 border-b border-white/[0.08]">
+              <h2 className="text-[15px] font-semibold text-white">Network Configuration</h2>
             </div>
 
             <div className="space-y-4">
               <div>
-                <label
-                  htmlFor="master-server"
-                  className="block font-space-grotesk text-[11px] tracking-wider text-zinc-400 mb-1.5 uppercase"
-                >
-                  Master Server Endpoint
+                <label htmlFor="master-server" className="block text-[12px] text-white/65 mb-1.5">
+                  Master server endpoint
                 </label>
                 <div className="flex items-center gap-2">
                   <input
@@ -294,22 +279,22 @@ export default function SettingsPage({ showToast }) {
                     type="text"
                     value={masterServer}
                     onChange={(e) => setMasterServer(e.target.value)}
-                    placeholder="http://127.0.0.1:8080"
-                    className="form-input text-xs flex-1 tabular-nums"
+                    placeholder="http://127.0.0.1:3000"
+                    className="form-input text-xs flex-1 font-mono-tabular"
                   />
                   <button
                     type="button"
                     onClick={handleTestPing}
                     disabled={pinging}
-                    className="btn-outline text-xs py-2 px-3.5 shrink-0"
+                    className="btn-outline btn-small"
                   >
-                    {pinging ? 'TESTING...' : 'TEST'}
+                    {pinging ? 'Testing...' : 'Test'}
                   </button>
                 </div>
                 {pingStatus && (
                   <div
-                    className={`mt-1.5 text-[11px] font-space-grotesk flex items-center gap-1.5 ${
-                      pingStatus.ok ? 'text-sky-300' : 'text-red-400'
+                    className={`mt-2 text-[12px] flex items-center gap-1.5 ${
+                      pingStatus.ok ? 'text-emerald-300' : 'text-rose-300'
                     }`}
                   >
                     {pingStatus.ok ? <CheckmarkFilled size={13} /> : <WarningAlt size={13} />}
@@ -320,11 +305,8 @@ export default function SettingsPage({ showToast }) {
 
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
                 <div>
-                  <label
-                    htmlFor="bandwidth"
-                    className="block font-space-grotesk text-[11px] tracking-wider text-zinc-400 mb-1.5 uppercase"
-                  >
-                    Bandwidth Cap
+                  <label htmlFor="bandwidth" className="block text-[12px] text-white/65 mb-1.5">
+                    Bandwidth cap
                   </label>
                   <select
                     id="bandwidth"
@@ -340,11 +322,8 @@ export default function SettingsPage({ showToast }) {
                 </div>
 
                 <div>
-                  <label
-                    htmlFor="timeout"
-                    className="block font-space-grotesk text-[11px] tracking-wider text-zinc-400 mb-1.5 uppercase"
-                  >
-                    Packet Timeout (ms)
+                  <label htmlFor="timeout" className="block text-[12px] text-white/65 mb-1.5">
+                    Packet timeout (ms)
                   </label>
                   <input
                     id="timeout"
@@ -354,18 +333,16 @@ export default function SettingsPage({ showToast }) {
                     step={500}
                     value={settings.timeout}
                     onChange={(e) => updateField('timeout', Number(e.target.value) || 10000)}
-                    className="form-input text-xs w-full tabular-nums"
+                    className="form-input text-xs w-full font-mono-tabular"
                   />
                 </div>
               </div>
 
-              <div className="flex items-center justify-between pt-2 border-t border-white/[0.06]">
+              <div className="flex items-center justify-between pt-3 border-t border-white/[0.08]">
                 <div>
-                  <div className="font-space-grotesk text-xs font-medium text-white">
-                    UDP Hole Punching
-                  </div>
-                  <div className="text-[11px] text-zinc-400">
-                    NAT traversal for peer-hosted squad &amp; clan relays
+                  <div className="text-[13px] font-medium text-white">UDP hole punching</div>
+                  <div className="text-[12px] text-white/55">
+                    NAT traversal for squad and clan relays
                   </div>
                 </div>
                 <input
@@ -379,22 +356,16 @@ export default function SettingsPage({ showToast }) {
             </div>
           </section>
 
-          {/* Game Optimization */}
-          <section className="bg-[#101016] border border-white/[0.08] rounded-sm p-5 space-y-4">
-            <div className="flex items-center gap-2 border-b border-white/[0.06] pb-3">
-              <Terminal size={18} className="text-[#C084FC]" />
-              <h2 className="font-space-grotesk text-sm font-bold tracking-wider uppercase text-white">
-                GAME OPTIMIZATION
-              </h2>
+          {/* Engine & Graphics */}
+          <section className="xmb-panel rounded-xl p-6 space-y-5">
+            <div className="pb-3 border-b border-white/[0.08]">
+              <h2 className="text-[15px] font-semibold text-white">Engine &amp; Graphics</h2>
             </div>
 
             <div className="space-y-4">
               <div>
-                <label
-                  htmlFor="game-dir"
-                  className="block font-space-grotesk text-[11px] tracking-wider text-zinc-400 mb-1.5 uppercase"
-                >
-                  Game Directory
+                <label htmlFor="game-dir" className="block text-[12px] text-white/65 mb-1.5">
+                  Game directory
                 </label>
                 <div className="flex items-center gap-2">
                   <div className="relative flex-1">
@@ -408,22 +379,22 @@ export default function SettingsPage({ showToast }) {
                     />
                     <Folder
                       size={14}
-                      className="absolute right-2.5 top-1/2 -translate-y-1/2 text-zinc-500 pointer-events-none"
+                      className="absolute right-2.5 top-1/2 -translate-y-1/2 text-white/40 pointer-events-none"
                     />
                   </div>
                   <button
                     type="button"
                     onClick={handleVerifyDirectory}
                     disabled={verifying}
-                    className="btn-outline text-xs py-2 px-3.5 shrink-0"
+                    className="btn-outline btn-small"
                   >
-                    {verifying ? 'VERIFYING...' : 'VERIFY'}
+                    {verifying ? 'Verifying...' : 'Verify'}
                   </button>
                 </div>
                 {verifyStatus && (
                   <div
-                    className={`mt-1.5 text-[11px] font-space-grotesk flex items-center gap-1.5 ${
-                      verifyStatus.ok ? 'text-sky-300' : 'text-[#C084FC]'
+                    className={`mt-2 text-[12px] flex items-center gap-1.5 ${
+                      verifyStatus.ok ? 'text-emerald-300' : 'text-[#e5c876]'
                     }`}
                   >
                     {verifyStatus.ok ? <CheckmarkFilled size={13} /> : <WarningAlt size={13} />}
@@ -434,11 +405,8 @@ export default function SettingsPage({ showToast }) {
 
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
                 <div>
-                  <label
-                    htmlFor="lumen-quality"
-                    className="block font-space-grotesk text-[11px] tracking-wider text-zinc-400 mb-1.5 uppercase"
-                  >
-                    Lumen GI Quality
+                  <label htmlFor="lumen-quality" className="block text-[12px] text-white/65 mb-1.5">
+                    Lumen GI quality
                   </label>
                   <select
                     id="lumen-quality"
@@ -455,11 +423,8 @@ export default function SettingsPage({ showToast }) {
                 </div>
 
                 <div>
-                  <label
-                    htmlFor="shadow-quality"
-                    className="block font-space-grotesk text-[11px] tracking-wider text-zinc-400 mb-1.5 uppercase"
-                  >
-                    Shadow Quality
+                  <label htmlFor="shadow-quality" className="block text-[12px] text-white/65 mb-1.5">
+                    Shadow quality
                   </label>
                   <select
                     id="shadow-quality"
@@ -477,13 +442,10 @@ export default function SettingsPage({ showToast }) {
 
               <div className="pt-1">
                 <div className="flex items-center justify-between mb-1.5">
-                  <label
-                    htmlFor="texture-pool"
-                    className="font-space-grotesk text-[11px] tracking-wider text-zinc-400 uppercase"
-                  >
-                    Texture Streaming Pool
+                  <label htmlFor="texture-pool" className="text-[12px] text-white/65">
+                    Texture streaming pool
                   </label>
-                  <span className="font-space-grotesk text-xs font-bold text-[#C084FC] tabular-nums">
+                  <span className="text-[12.5px] font-semibold font-mono-tabular text-[#e5c876]">
                     {settings.texturePool} MB
                   </span>
                 </div>
@@ -495,9 +457,9 @@ export default function SettingsPage({ showToast }) {
                   step={256}
                   value={settings.texturePool}
                   onChange={(e) => updateField('texturePool', Number(e.target.value))}
-                  className="w-full accent-[#7303F7] cursor-pointer"
+                  className="w-full cursor-pointer"
                 />
-                <div className="flex justify-between text-[10px] text-zinc-500 font-space-grotesk tabular-nums mt-0.5">
+                <div className="flex justify-between text-[11px] text-white/45 font-mono-tabular mt-1">
                   <span>512 MB</span>
                   <span>4096 MB</span>
                   <span>8192 MB</span>
@@ -506,25 +468,17 @@ export default function SettingsPage({ showToast }) {
             </div>
           </section>
 
-          {/* Anti-Cheat & Security (Full width or left column bottom) */}
-          <section className="lg:col-span-2 bg-[#101016] border border-white/[0.08] rounded-sm p-5 space-y-4">
-            <div className="flex items-center justify-between border-b border-white/[0.06] pb-3">
-              <div className="flex items-center gap-2">
-                <Security size={18} className="text-[#C084FC]" />
-                <h2 className="font-space-grotesk text-sm font-bold tracking-wider uppercase text-white">
-                  ANTI-CHEAT &amp; SECURITY
-                </h2>
-              </div>
-              <span className="badge badge-purple text-[11px]">ZONE GUARD v2.4</span>
+          {/* Anti-Cheat & Security */}
+          <section className="lg:col-span-2 xmb-panel rounded-xl p-6 space-y-5">
+            <div className="flex items-center justify-between pb-3 border-b border-white/[0.08]">
+              <h2 className="text-[15px] font-semibold text-white">Anti-Cheat &amp; Integrity</h2>
+              <span className="text-[12px] text-white/55">Zone-Shield Protection</span>
             </div>
 
-            <div className="grid grid-cols-1 md:grid-cols-4 gap-5 items-center">
+            <div className="grid grid-cols-1 md:grid-cols-4 gap-6 items-center">
               <div>
-                <label
-                  htmlFor="ac-mode"
-                  className="block font-space-grotesk text-[11px] tracking-wider text-zinc-400 mb-1.5 uppercase"
-                >
-                  Anti-Cheat Enforcement
+                <label htmlFor="ac-mode" className="block text-[12px] text-white/65 mb-1.5">
+                  Enforcement mode
                 </label>
                 <select
                   id="ac-mode"
@@ -532,18 +486,16 @@ export default function SettingsPage({ showToast }) {
                   onChange={(e) => updateField('acMode', e.target.value)}
                   className="form-select text-xs w-full"
                 >
-                  <option value="active">Active (Ranked Standard)</option>
+                  <option value="active">Active (Ranked standard)</option>
                   <option value="strict">Strict (Tournament)</option>
-                  <option value="passive">Passive (Custom Only)</option>
+                  <option value="passive">Passive (Custom only)</option>
                 </select>
               </div>
 
-              <div className="flex items-center justify-between p-3 rounded-sm bg-white/[0.02] border border-white/[0.06]">
+              <div className="flex items-center justify-between gap-3">
                 <div>
-                  <div className="font-space-grotesk text-xs font-medium text-white">
-                    Memory Signature Scan
-                  </div>
-                  <div className="text-[11px] text-zinc-400">Heuristic DLL guard</div>
+                  <div className="text-[13px] font-medium text-white">Memory scan</div>
+                  <div className="text-[12px] text-white/55">Heuristic DLL guard</div>
                 </div>
                 <input
                   type="checkbox"
@@ -554,12 +506,10 @@ export default function SettingsPage({ showToast }) {
                 />
               </div>
 
-              <div className="flex items-center justify-between p-3 rounded-sm bg-white/[0.02] border border-white/[0.06]">
+              <div className="flex items-center justify-between gap-3">
                 <div>
-                  <div className="font-space-grotesk text-xs font-medium text-white">
-                    Packet Validation
-                  </div>
-                  <div className="text-[11px] text-zinc-400">HMAC frame check</div>
+                  <div className="text-[13px] font-medium text-white">Packet validation</div>
+                  <div className="text-[12px] text-white/55">HMAC frame check</div>
                 </div>
                 <input
                   type="checkbox"
@@ -570,12 +520,10 @@ export default function SettingsPage({ showToast }) {
                 />
               </div>
 
-              <div className="flex items-center justify-between p-3 rounded-sm bg-white/[0.02] border border-white/[0.06]">
+              <div className="flex items-center justify-between gap-3">
                 <div>
-                  <div className="font-space-grotesk text-xs font-medium text-white">
-                    Behavioral Analysis
-                  </div>
-                  <div className="text-[11px] text-zinc-400">Telemetry anomaly ML</div>
+                  <div className="text-[13px] font-medium text-white">Behavioral analysis</div>
+                  <div className="text-[12px] text-white/55">Anomaly detection</div>
                 </div>
                 <input
                   type="checkbox"

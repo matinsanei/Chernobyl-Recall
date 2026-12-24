@@ -1,4 +1,6 @@
-const DEFAULT_API_BASE = 'http://127.0.0.1:8088';
+const IS_FILE_PROTOCOL =
+  typeof window !== 'undefined' && window.location?.protocol === 'file:';
+const DEFAULT_API_BASE = IS_FILE_PROTOCOL ? 'http://127.0.0.1:8088' : '';
 
 const KEYS = {
   API_BASE: 'cr_api_base',
@@ -106,7 +108,11 @@ export async function apiFetch(path, options = {}) {
 }
 
 export function getWsUrl(path = '/ws') {
-  const base = getApiBase();
+  const base =
+    getApiBase() ||
+    (!IS_FILE_PROTOCOL && typeof window !== 'undefined'
+      ? window.location.origin
+      : 'http://127.0.0.1:8088');
   const wsBase = base.replace(/^https:\/\//i, 'wss://').replace(/^http:\/\//i, 'ws://');
   const normalizedPath = path.startsWith('/') ? path : `/${path}`;
   return `${wsBase}${normalizedPath}`;

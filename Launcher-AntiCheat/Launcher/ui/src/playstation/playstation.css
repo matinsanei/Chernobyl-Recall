@@ -1,0 +1,58 @@
+/* Scoped PlayStation XMB route stylesheet — keeps global styles intact for other views */
+
+.playstation-root {
+  --paper: #fafaf7;
+  --ink: #0e110d;
+  --ease-out-strong: cubic-bezier(0.23, 1, 0.32, 1);
+  --xmb-sans: 'Plus Jakarta Sans', system-ui, -apple-system, sans-serif;
+  --xmb-mono: 'IBM Plex Mono', ui-monospace, SFMono-Regular, monospace;
+
+  position: relative;
+  width: 100%;
+  height: 100dvh;
+  min-height: 100%;
+  display: flex;
+  flex-direction: column;
+  background: transparent;
+  color: #ffffff;
+  font-family: var(--xmb-sans);
+  -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
+  overflow: hidden;
+}
+
+.playstation-root ::selection {
+  background: rgba(217, 184, 92, 0.35);
+  color: #ffffff;
+}
+
+.playstation-root .xmb-mono {
+  font-family: var(--xmb-mono);
+  font-variant-numeric: tabular-nums;
+}
+
+/* Soft neutral drop shadow so white XMB text stays legible across the Ferris wheel backdrop */
+.playstation-root .xmb-text-shadow {
+  text-shadow: 0 1px 4px rgba(0, 0, 0, 0.62);
+}
+
+/*
+ * Liquid glass — layered specular rim & subtle inner depth tuned for the misty Pripyat backdrop.
+ * Bright rim up top, deep neutral bleed bottom-right, soft outer lift.
+ * No backdrop-filter: blurring what's behind a moving element is a frame-killer.
+ */
+.playstation-root .liquid-glass {
+  background: rgba(255, 255, 255, 0.13);
+  box-shadow:
+    inset 1px -1px 2px rgba(255, 255, 255, 0.52),
+    inset 0 -1px 2px rgba(255, 255, 255, 0.45),
+    inset -1px -1px 2px rgba(255, 255, 255, 0.48),
+    inset 1px 1px 2px rgba(8, 12, 8, 0.48),
+    inset -8px 4px 10px -6px rgba(8, 12, 8, 0.28),
+    inset -1px 1px 6px rgba(8, 12, 8, 0.28),
+    inset -2px -1px 2px rgba(255, 255, 255, 0.3),
+    -1px -1px 10px rgba(255, 255, 255, 0.14),
+    1px 1px 2px rgba(8, 12, 8, 0.2),
+    2px 2px 6px rgba(8, 12, 8, 0.24),
+    3px 6px 18px -6px rgba(8, 12, 8, 0.58);
+}

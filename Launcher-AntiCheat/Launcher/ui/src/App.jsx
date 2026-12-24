@@ -8,8 +8,8 @@ import {
 import TopBar from './components/TopBar';
 import AuthModal from './components/AuthModal';
 import AntiCheatModal from './components/AntiCheatModal';
-import SignatureSplash from './components/SignatureSplash';
-import PlayPage from './pages/PlayPage';
+import XmbBackdrop from './playstation/XmbBackdrop';
+import XmbMenu from './playstation/XmbMenu';
 import ZoneNodesPage from './pages/ZoneNodesPage';
 import LoadoutPage from './pages/LoadoutPage';
 import ShopPage from './pages/ShopPage';
@@ -18,15 +18,7 @@ import RankingPage from './pages/RankingPage';
 import CommsPage from './pages/CommsPage';
 import SettingsPage from './pages/SettingsPage';
 
-const BACKGROUNDS = [
-  './assets/wallpaper.jpg',
-  './assets/bg_2.jpg',
-  './assets/bg_3.jpg',
-  './assets/bg_4.jpg',
-];
-
-const PAGES = {
-  play: PlayPage,
+const SUB_PAGES = {
   nodes: ZoneNodesPage,
   loadout: LoadoutPage,
   shop: ShopPage,
@@ -36,21 +28,38 @@ const PAGES = {
   settings: SettingsPage,
 };
 
+function resolveInitialTab() {
+  try {
+    const hash = window.location.hash.replace(/^#/, '').trim().toLowerCase();
+    if (hash && SUB_PAGES[hash]) return hash;
+  } catch {
+    // ignore
+  }
+  return 'home';
+}
+
+function resolveInitialAuthModal() {
+  try {
+    const hash = window.location.hash.replace(/^#/, '').trim().toLowerCase();
+    if (hash === 'login') return { open: true, mode: 'login' };
+    if (hash === 'register') return { open: true, mode: 'register' };
+  } catch {
+    // ignore
+  }
+  return { open: false, mode: 'login' };
+}
+
 export default function App() {
-  const [activeTab, setActiveTab] = useState('play');
+  const [activeTab, setActiveTab] = useState(resolveInitialTab);
   const [sessionToken, setSessionToken] = useState(() => getSessionToken());
   const [account, setAccount] = useState(null);
   const [selectedNode, setSelectedNode] = useState(null);
 
-  const [authModal, setAuthModal] = useState({ open: false, mode: 'login' });
+  const [authModal, setAuthModal] = useState(resolveInitialAuthModal);
   const [antiCheatOpen, setAntiCheatOpen] = useState(false);
-  const [splashDone, setSplashDone] = useState(false);
 
-  const [bgIndex, setBgIndex] = useState(0);
-  const [settings, setSettings] = useState(() => loadSettings());
   const [toast, setToast] = useState(null);
   const toastTimerRef = useRef(null);
-  const canvasRef = useRef(null);
 
   const showToast = useCallback((message, type = 'info') => {
     if (!message) return;
@@ -58,7 +67,7 @@ export default function App() {
     if (toastTimerRef.current) clearTimeout(toastTimerRef.current);
     toastTimerRef.current = setTimeout(() => {
       setToast(null);
-    }, 3600);
+    }, 3400);
   }, []);
 
   useEffect(() => {
@@ -66,6 +75,42 @@ export default function App() {
       if (toastTimerRef.current) clearTimeout(toastTimerRef.current);
     };
   }, []);
+
+  const navigate = useCallback((tab) => {
+    const next = tab === 'play' || !tab ? 'home' : tab;
+    setActiveTab(next);
+    try {
+      const targetUrl = next === 'home' ? window.location.pathname : `${window.location.pathname}#${next}`;
+      window.history.replaceState(null, '', targetUrl);
+    } catch {
+      // ignore history errors in sandboxed iframes
+    }
+  }, []);
+
+  useEffect(() => {
+    const onHashChange = () => {
+      setActiveTab(resolveInitialTab());
+      const nextAuth = resolveInitialAuthModal();
+      if (nextAuth.open) {
+        setAuthModal(nextAuth);
+      }
+    };
+    window.addEventListener('hashchange', onHashChange);
+    return () => window.removeEventListener('hashchange', onHashChange);
+  }, []);
+
+  // Allow Escape to return from any sub-page back to the PlayStation XMB home
+  useEffect(() => {
+    if (activeTab === 'home') return undefined;
+    const onKeyDown = (e) => {
+      if (e.key !== 'Escape' || authModal.open || antiCheatOpen) return;
+      const tag = document.activeElement?.tagName;
+      if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT') return;
+      navigate('home');
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [activeTab, authModal.open, antiCheatOpen, navigate]);
 
   const refreshAccount = useCallback(async (tokenOverride) => {
     const tok = tokenOverride !== undefined ? tokenOverride : getSessionToken();
@@ -87,113 +132,8 @@ export default function App() {
 
   useEffect(() => {
     refreshAccount();
+    loadSettings();
   }, [refreshAccount]);
-
-  // Listen for settings updates from SettingsPage
-  useEffect(() => {
-    const syncSettings = () => setSettings(loadSettings());
-    window.addEventListener('storage', syncSettings);
-    window.addEventListener('cr-settings-updated', syncSettings);
-    return () => {
-      window.removeEventListener('storage', syncSettings);
-      window.removeEventListener('cr-settings-updated', syncSettings);
-    };
-  }, []);
-
-  // Background slideshow (respects prefers-reduced-motion and settings.bgSlideshow)
-  useEffect(() => {
-    const reduced = window.matchMedia?.('(prefers-reduced-motion: reduce)')?.matches;
-    if (reduced || !settings.bgSlideshow) return undefined;
-    const interval = setInterval(() => {
-      setBgIndex((prev) => (prev + 1) % BACKGROUNDS.length);
-    }, 12000);
-    return () => clearInterval(interval);
-  }, [settings.bgSlideshow]);
-
-  // Subtle snow / ash particle canvas (respects prefers-reduced-motion and settings.snowEffect)
-  useEffect(() => {
-    const canvas = canvasRef.current;
-    if (!canvas) return undefined;
-
-    const reduced = window.matchMedia?.('(prefers-reduced-motion: reduce)')?.matches;
-    if (reduced || !settings.snowEffect) {
-      const ctx = canvas.getContext('2d');
-      ctx?.clearRect(0, 0, canvas.width, canvas.height);
-      return undefined;
-    }
-
-    const ctx = canvas.getContext('2d');
-    if (!ctx) return undefined;
-
-    let animId = 0;
-    const resize = () => {
-      canvas.width = window.innerWidth;
-      canvas.height = window.innerHeight;
-    };
-    resize();
-    window.addEventListener('resize', resize);
-
-    // 3 depth layers: crisp far snow, drifting mid snow, and sparse subtle radiation ash motes
-    const particles = Array.from({ length: 58 }, (_, i) => {
-      const layer = i < 24 ? 0 : i < 48 ? 1 : 2;
-      const isEmber = layer === 2 && i % 2 === 0;
-      return {
-        x: Math.random() * canvas.width,
-        y: Math.random() * canvas.height,
-        r: layer === 0 ? Math.random() * 0.9 + 0.5 : layer === 1 ? Math.random() * 1.4 + 0.9 : Math.random() * 1.8 + 1.2,
-        speedY: layer === 0 ? 0.22 + Math.random() * 0.22 : layer === 1 ? 0.48 + Math.random() * 0.35 : 0.35 + Math.random() * 0.4,
-        drift: (Math.random() - 0.5) * 0.22,
-        phase: Math.random() * Math.PI * 2,
-        freq: 0.0006 + Math.random() * 0.0009,
-        amp: layer === 0 ? 0.18 : layer === 1 ? 0.45 : 0.7,
-        alpha: layer === 0 ? 0.14 + Math.random() * 0.12 : layer === 1 ? 0.22 + Math.random() * 0.18 : 0.18 + Math.random() * 0.16,
-        isEmber,
-      };
-    });
-
-    const tick = (t) => {
-      ctx.clearRect(0, 0, canvas.width, canvas.height);
-      const wind = Math.sin(t * 0.00025) * 0.28;
-      for (const p of particles) {
-        const sway = Math.sin(t * p.freq + p.phase) * p.amp;
-        p.x += p.drift + wind + sway * 0.35;
-        p.y += p.speedY;
-
-        if (p.y > canvas.height + 6) {
-          p.y = -6;
-          p.x = Math.random() * canvas.width;
-        }
-        if (p.x > canvas.width + 6) p.x = -6;
-        if (p.x < -6) p.x = canvas.width + 6;
-
-        // Soft fade near top & bottom edges
-        const edgeFade = Math.min(1, p.y / 60, (canvas.height - p.y) / 80);
-        const a = Math.max(0, p.alpha * edgeFade);
-
-        if (p.isEmber) {
-          const grad = ctx.createRadialGradient(p.x, p.y, 0, p.x, p.y, p.r * 2.4);
-          grad.addColorStop(0, `rgba(192, 132, 252, ${a})`);
-          grad.addColorStop(1, 'rgba(115, 3, 247, 0)');
-          ctx.fillStyle = grad;
-          ctx.beginPath();
-          ctx.arc(p.x, p.y, p.r * 2.4, 0, Math.PI * 2);
-          ctx.fill();
-        } else {
-          ctx.beginPath();
-          ctx.arc(p.x, p.y, p.r, 0, Math.PI * 2);
-          ctx.fillStyle = `rgba(226, 232, 240, ${a})`;
-          ctx.fill();
-        }
-      }
-      animId = window.requestAnimationFrame(tick);
-    };
-    animId = window.requestAnimationFrame(tick);
-
-    return () => {
-      window.cancelAnimationFrame(animId);
-      window.removeEventListener('resize', resize);
-    };
-  }, [settings.snowEffect]);
 
   const handleOpenAuth = useCallback((mode = 'login') => {
     setAuthModal({ open: true, mode });
@@ -203,7 +143,7 @@ export default function App() {
     (nextAccount, nextToken) => {
       setSessionToken(nextToken);
       setAccount(nextAccount);
-      showToast(`AUTHENTICATED: ${nextAccount?.callsign || 'STALKER'}`, 'success');
+      showToast(`Signed in as ${nextAccount?.callsign || 'Stalker'}`, 'success');
     },
     [showToast]
   );
@@ -212,89 +152,66 @@ export default function App() {
     persistSessionToken('');
     setSessionToken('');
     setAccount(null);
-    showToast('Signed out of Zone Control-Plane.', 'info');
+    showToast('Signed out', 'info');
   }, [showToast]);
 
-  const ActivePage = PAGES[activeTab] || PlayPage;
-
-  const toastBorder =
-    toast?.type === 'error'
-      ? 'border-red-500/50 text-red-200'
-      : toast?.type === 'success'
-        ? 'border-sky-400/50 text-sky-200'
-        : 'border-[#C084FC]/45 text-gray-100';
+  const isHome = activeTab === 'home' || !SUB_PAGES[activeTab];
+  const ActiveSubPage = SUB_PAGES[activeTab];
 
   return (
-    <div className="relative w-screen h-screen overflow-hidden bg-[#09090D] text-white flex flex-col">
-      {/* Background Slideshow */}
-      <div className="pointer-events-none fixed inset-0 z-0 overflow-hidden" aria-hidden="true">
-        {BACKGROUNDS.map((src, idx) => (
-          <img
-            key={src}
-            src={src}
-            alt=""
-            className={`absolute inset-0 w-full h-full object-cover transition-opacity duration-1000 ${
-              idx === bgIndex ? 'opacity-60' : 'opacity-0'
-            }`}
-          />
-        ))}
-        {/* Subtle Vignette Scrim (lets Zone artwork breathe) */}
-        <div className="absolute inset-0 bg-gradient-to-b from-[#09090D]/50 via-[#09090D]/20 to-[#09090D]/65" />
-        <div className="absolute inset-0 bg-[radial-gradient(circle_at_top_right,rgba(115,3,247,0.06),transparent_55%)]" />
-      </div>
+    <div className="relative w-screen h-dvh overflow-hidden bg-[#121511] text-white flex flex-col">
+      <XmbBackdrop dimmed={!isHome} />
 
-      {/* Subtle Snow / Ash Canvas */}
-      <canvas
-        ref={canvasRef}
-        aria-hidden="true"
-        className="pointer-events-none fixed inset-0 z-[1]"
-      />
-
-      {/* Top Navigation */}
-      <TopBar
-        activeTab={activeTab}
-        onSelectTab={setActiveTab}
-        account={account}
-        onOpenAuth={handleOpenAuth}
-        onLogout={handleLogout}
-        onOpenAntiCheat={() => setAntiCheatOpen(true)}
-      />
-
-      {/* Main Full-Screen Page Container */}
-      <main className="relative z-10 flex-1 min-h-0 overflow-y-auto custom-scrollbar">
-        <div key={activeTab} className="page-enter h-full">
-          <ActivePage
+      {isHome ? (
+        <XmbMenu
+          account={account}
+          sessionToken={sessionToken}
+          selectedNode={selectedNode}
+          onNavigate={navigate}
+          onOpenAuth={handleOpenAuth}
+          onLogout={handleLogout}
+          onOpenAntiCheat={() => setAntiCheatOpen(true)}
+          showToast={showToast}
+          modalOpen={authModal.open || antiCheatOpen}
+        />
+      ) : (
+        <>
+          <TopBar
+            activeTab={activeTab}
+            onSelectTab={navigate}
             account={account}
-            sessionToken={sessionToken}
-            selectedNode={selectedNode}
-            setSelectedNode={setSelectedNode}
-            onNavigate={setActiveTab}
             onOpenAuth={handleOpenAuth}
-            onRefreshAccount={refreshAccount}
-            showToast={showToast}
+            onLogout={handleLogout}
           />
-        </div>
-      </main>
+          <main className="relative z-10 flex-1 min-h-0 overflow-y-auto custom-scrollbar">
+            <div key={activeTab} className="page-enter min-h-full">
+              <ActiveSubPage
+                account={account}
+                sessionToken={sessionToken}
+                selectedNode={selectedNode}
+                setSelectedNode={setSelectedNode}
+                onNavigate={navigate}
+                onOpenAuth={handleOpenAuth}
+                onRefreshAccount={refreshAccount}
+                showToast={showToast}
+              />
+            </div>
+          </main>
+        </>
+      )}
 
-      {/* Bottom Toast Status Bar */}
+      {/* Subtle status toast */}
       {toast && (
         <div
           key={toast.id}
           role="status"
           aria-live="polite"
-          className="toast-enter fixed bottom-4 left-1/2 z-40 pointer-events-none"
+          className="toast-enter fixed bottom-16 left-1/2 z-40 pointer-events-none"
         >
-          <div
-            className={`glass-panel px-4 py-2 rounded-[2px] border text-xs font-semibold tracking-wider uppercase shadow-2xl ${toastBorder}`}
-          >
+          <div className="px-4 py-2 rounded-full text-[12.5px] font-medium tracking-normal shadow-xl border bg-[#131712]/88 border-white/20 text-white backdrop-blur-md">
             {toast.message}
           </div>
         </div>
-      )}
-
-      {/* Animated Signature Splash on Cold Boot */}
-      {!splashDone && (
-        <SignatureSplash text="Chernobyl" onComplete={() => setSplashDone(true)} />
       )}
 
       {/* Modals */}

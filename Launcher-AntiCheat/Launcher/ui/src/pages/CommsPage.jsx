@@ -1,35 +1,27 @@
 import React, { useState, useEffect, useRef, useCallback } from 'react';
-import {
-  Radio,
-  SendAlt,
-  Locked,
-  BareMetalServer,
-  CheckmarkOutline,
-  Renew,
-  WarningAlt,
-} from '@carbon/icons-react';
+import { Locked, Renew, SendAlt, WarningAlt } from '@carbon/icons-react';
 import { apiFetch, getWsUrl } from '../api/client';
 
 const DAILY_CONTRACTS = [
   {
     id: 'c1',
-    title: 'PRIPYAT RECONNAISSANCE',
+    title: 'Pripyat Reconnaissance',
     desc: 'Survive 15 minutes inside the Pripyat inner ring.',
-    reward: '+120 MMR // 1,500 RU',
+    reward: '+120 MMR · 1,500 ZC',
     progress: 65,
   },
   {
     id: 'c2',
-    title: 'ARTIFACT EXTRACTION',
-    desc: 'Secure 2 anomalous artifacts before emission wave.',
-    reward: '+85 MMR // 950 RU',
+    title: 'Artifact Extraction',
+    desc: 'Secure 2 anomalous artifacts before the emission wave.',
+    reward: '+85 MMR · 950 ZC',
     progress: 50,
   },
   {
     id: 'c3',
-    title: 'SQUAD ELIMINATION',
+    title: 'Squad Elimination',
     desc: 'Eliminate 3 hostile operators in Squads or Clan War.',
-    reward: '+150 MMR // 2,200 RU',
+    reward: '+150 MMR · 2,200 ZC',
     progress: 33,
   },
 ];
@@ -39,7 +31,12 @@ function formatMsgTime(ts) {
     if (!ts) return '--:--:--';
     const d = typeof ts === 'number' ? new Date(ts) : new Date(ts);
     if (Number.isNaN(d.getTime())) return String(ts);
-    return d.toLocaleTimeString([], { hour12: false, hour: '2-digit', minute: '2-digit', second: '2-digit' });
+    return d.toLocaleTimeString([], {
+      hour12: false,
+      hour: '2-digit',
+      minute: '2-digit',
+      second: '2-digit',
+    });
   } catch {
     return '--:--:--';
   }
@@ -129,7 +126,10 @@ export default function CommsPage({
         try {
           const payload = JSON.parse(evt.data);
           const cur = channelRef.current;
-          if (!payload.channel_type || (payload.channel_type === cur.type && payload.channel_id === cur.id)) {
+          if (
+            !payload.channel_type ||
+            (payload.channel_type === cur.type && payload.channel_id === cur.id)
+          ) {
             setMessages((prev) => [...prev, payload]);
           }
         } catch {
@@ -205,7 +205,7 @@ export default function CommsPage({
         setMessages((prev) => [
           ...prev,
           {
-            sender_callsign: account?.callsign || 'GUEST_STALKER',
+            sender_callsign: account?.callsign || 'Guest_Stalker',
             sender_faction: account?.faction || 'Loners',
             content: text,
             timestamp: Date.now(),
@@ -213,7 +213,7 @@ export default function CommsPage({
         ]);
       }
     } catch (err) {
-      setMsgError(`Transmit failed: ${err?.message || 'Unknown error'}`);
+      setMsgError(`Send failed: ${err?.message || 'Unknown error'}`);
     } finally {
       setSending(false);
     }
@@ -229,51 +229,46 @@ export default function CommsPage({
       name: srv.name || `${ip}:${port}`,
       zone: srv.zone || srv.map || 'Pripyat',
     });
-    showToast?.(`NODE SELECTED: ${srv.name || `${ip}:${port}`}`, 'success');
+    showToast?.(`Selected ${srv.name || `${ip}:${port}`}`, 'success');
     onNavigate?.('play');
   };
 
   return (
-    <div className="h-full overflow-y-auto custom-scrollbar px-8 py-6 bg-[#09090D] text-white">
-      <div className="max-w-7xl mx-auto h-full flex flex-col gap-6">
+    <div className="px-5 sm:px-8 py-7">
+      <div className="max-w-6xl mx-auto space-y-6">
         {/* Header */}
-        <div className="flex flex-wrap items-center justify-between gap-4 border-b border-white/[0.08] pb-4 shrink-0">
-          <div className="flex items-center gap-3">
-            <div className="w-10 h-10 rounded-sm bg-[#7303F7]/20 border border-[#7303F7]/50 flex items-center justify-center text-[#C084FC]">
-              <Radio size={22} />
-            </div>
-            <div>
-              <div className="font-space-grotesk text-[11px] tracking-[0.2em] text-[#C084FC] uppercase">
-                ENCRYPTED FREQUENCY // ZONE NET
-              </div>
-              <h1 className="font-space-grotesk text-2xl font-bold tracking-tight text-white">
-                TACTICAL RADIO &amp; DAILY CONTRACTS
+        <div className="flex flex-wrap items-end justify-between gap-4">
+          <div className="space-y-2">
+            <div className="flex items-center gap-3">
+              <img
+                src="./playstation/xmb/movies.png"
+                alt=""
+                draggable={false}
+                referrerPolicy="no-referrer"
+                className="h-7 w-7 object-contain opacity-95"
+              />
+              <h1 className="text-2xl font-semibold tracking-tight text-white">
+                Tactical Radio
               </h1>
             </div>
+            <div className="xmb-hairline w-64" />
+            <p className="text-[13px] text-white/65">
+              Live Zone channels, daily contracts, and active server populations
+            </p>
           </div>
 
-          <div
-            className={`px-3 py-1.5 rounded-sm border text-xs font-space-grotesk font-bold tracking-wider flex items-center gap-2 ${
-              wsConnected
-                ? 'bg-sky-500/10 border-sky-400/35 text-sky-300'
-                : 'bg-red-500/10 border-red-500/40 text-red-400'
-            }`}
-          >
-            <span
-              className={`w-2 h-2 rounded-full ${
-                wsConnected ? 'bg-sky-400 animate-pulse' : 'bg-red-500'
-              }`}
-            />
-            {wsConnected ? 'CONNECTED // ENCRYPTED' : 'OFFLINE'}
+          <div className="text-[12.5px] font-mono-tabular">
+            <span className={wsConnected ? 'text-emerald-300' : 'text-white/55'}>
+              {wsConnected ? 'Live link connected' : 'Offline'}
+            </span>
           </div>
         </div>
 
-        {/* 2-Column Main Area (2/3 Left, 1/3 Right) */}
-        <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 flex-1 min-h-[460px]">
-          {/* Left 2/3: Live Radio Chat */}
-          <div className="lg:col-span-8 bg-[#101016] border border-white/[0.08] rounded-sm flex flex-col overflow-hidden min-h-[420px] max-h-[calc(100vh-210px)]">
-            {/* Channel Tabs */}
-            <div className="px-4 py-3 border-b border-white/[0.08] bg-white/[0.02] flex flex-wrap items-center justify-between gap-3 shrink-0">
+        {/* 2-Column Frosted Glass Layout */}
+        <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
+          {/* Left 2/3: Live Chat */}
+          <section className="lg:col-span-8 xmb-panel rounded-xl flex flex-col overflow-hidden h-[540px]">
+            <div className="px-5 py-3.5 border-b border-white/[0.08] flex flex-wrap items-center justify-between gap-3 shrink-0">
               <div className="flex items-center gap-2" role="tablist">
                 <button
                   type="button"
@@ -282,11 +277,11 @@ export default function CommsPage({
                   onClick={switchToGlobal}
                   className={
                     channelType === 'GLOBAL'
-                      ? 'btn-primary text-xs py-1.5 px-3.5'
-                      : 'btn-secondary text-xs py-1.5 px-3.5'
+                      ? 'btn-primary btn-small'
+                      : 'btn-secondary btn-small'
                   }
                 >
-                  GLOBAL ZONE
+                  Global Zone
                 </button>
                 <button
                   type="button"
@@ -295,87 +290,84 @@ export default function CommsPage({
                   disabled={!hasClan}
                   onClick={switchToClan}
                   title={hasClan ? 'Switch to Clan Radio' : 'Join a clan to unlock Clan Radio'}
-                  className={`${
+                  className={
                     channelType === 'CLAN'
-                      ? 'btn-primary text-xs py-1.5 px-3.5'
-                      : 'btn-secondary text-xs py-1.5 px-3.5'
-                  } ${!hasClan ? 'opacity-45 cursor-not-allowed' : ''}`}
+                      ? 'btn-primary btn-small'
+                      : 'btn-secondary btn-small'
+                  }
                 >
-                  CLAN RADIO {account?.clan_tag ? `[${account.clan_tag}]` : ''}
+                  Clan Radio {account?.clan_tag ? `[${account.clan_tag}]` : ''}
                 </button>
               </div>
-              <span className="font-space-grotesk text-[11px] text-zinc-400 tracking-wider">
-                FREQ: {channelType === 'GLOBAL' ? '144.800 MHz' : 'CLAN-ENC'}
+              <span className="font-mono-tabular text-[12px] text-white/50">
+                {channelType === 'GLOBAL' ? '144.800 MHz' : 'Encrypted clan link'}
               </span>
             </div>
 
-            {/* Scrollable Message Feed */}
             <div
               ref={feedRef}
-              className="flex-1 overflow-y-auto custom-scrollbar p-4 space-y-2.5 text-xs font-mono"
+              className="flex-1 overflow-y-auto custom-scrollbar px-5 py-4 space-y-3 text-[13px]"
             >
               {loadingMsgs ? (
-                <div className="text-zinc-400 font-space-grotesk">Scanning frequency...</div>
+                <div className="text-white/55">Scanning frequency...</div>
               ) : messages.length === 0 ? (
-                <div className="text-zinc-500 font-space-grotesk">
+                <div className="text-white/50">
                   {msgError
                     ? `Radio quiet (${msgError})`
-                    : 'No recent transmissions on this frequency.'}
+                    : 'No recent transmissions on this channel.'}
                 </div>
               ) : (
                 messages.map((m, i) => {
                   const msgTime = m.timestamp || m.created_at;
-                  const msgCallsign = m.sender_callsign || m.callsign || 'STALKER';
+                  const msgCallsign = m.sender_callsign || m.callsign || 'Stalker';
                   const msgFaction = m.sender_faction || m.faction;
                   const msgContent = m.content ?? m.message ?? m.text ?? '';
                   return (
                     <div
                       key={m.id || `${msgTime}-${i}`}
-                      className="border-b border-white/[0.04] pb-2 leading-relaxed"
+                      className="border-b border-white/[0.06] pb-2.5 leading-relaxed"
                     >
-                      <span className="tabular-nums text-zinc-500 mr-2">
+                      <span className="font-mono-tabular text-[11.5px] text-white/45 mr-2.5">
                         {formatMsgTime(msgTime)}
                       </span>
-                      <span className="font-bold text-[#C084FC] mr-1.5">
-                        [{msgCallsign}]
+                      <span className="font-semibold text-[#e5c876] mr-1.5">
+                        {msgCallsign}
                       </span>
                       {msgFaction && (
-                        <span className="text-[10px] font-space-grotesk text-zinc-400 mr-2">
+                        <span className="text-[11.5px] text-white/50 mr-2">
                           ({msgFaction})
                         </span>
                       )}
-                      <span className="text-zinc-200 break-words">{msgContent}</span>
+                      <span className="text-white/90 break-words">{msgContent}</span>
                     </div>
                   );
                 })
               )}
             </div>
 
-            {/* Error Banner */}
             {msgError && messages.length > 0 && (
-              <div className="px-4 py-1.5 bg-red-500/10 border-t border-red-500/30 text-xs text-red-400 flex items-center gap-2">
-                <WarningAlt size={13} />
+              <div className="px-5 py-2 bg-rose-500/15 border-t border-rose-400/30 text-xs text-rose-200 flex items-center gap-2">
+                <WarningAlt size={14} />
                 <span>{msgError}</span>
               </div>
             )}
 
-            {/* Transmit Bar */}
             <form
               onSubmit={handleTransmit}
-              className="p-3.5 border-t border-white/[0.08] bg-[#0B0B10] shrink-0"
+              className="p-4 border-t border-white/[0.08] bg-black/20 shrink-0"
             >
               {!sessionToken ? (
-                <div className="flex items-center justify-between gap-3 px-3 py-2 rounded-sm bg-white/[0.03] border border-white/[0.08]">
-                  <div className="flex items-center gap-2 text-xs text-purple-200 font-space-grotesk">
-                    <Locked size={14} />
-                    <span>Sign in to transmit on encrypted Zone frequencies</span>
+                <div className="flex items-center justify-between gap-3">
+                  <div className="flex items-center gap-2 text-[13px] text-white/75">
+                    <Locked size={14} className="text-[#e5c876]" />
+                    <span>Sign in to transmit on Zone radio channels</span>
                   </div>
                   <button
                     type="button"
                     onClick={() => onOpenAuth?.('login')}
-                    className="btn-primary text-xs py-1.5 px-3"
+                    className="btn-primary btn-small"
                   >
-                    SIGN IN
+                    Sign in
                   </button>
                 </div>
               ) : (
@@ -384,7 +376,7 @@ export default function CommsPage({
                     type="text"
                     value={draft}
                     onChange={(e) => setDraft(e.target.value)}
-                    placeholder={`Transmit on ${channelType === 'GLOBAL' ? 'GLOBAL ZONE' : 'CLAN RADIO'}...`}
+                    placeholder={`Message ${channelType === 'GLOBAL' ? 'Global Zone' : 'Clan Radio'}...`}
                     disabled={sending}
                     maxLength={400}
                     className="form-input text-xs flex-1"
@@ -392,118 +384,100 @@ export default function CommsPage({
                   <button
                     type="submit"
                     disabled={sending || !draft.trim()}
-                    className="btn-primary text-xs py-2 px-4 flex items-center gap-1.5 shrink-0"
+                    className="btn-primary btn-small"
                   >
                     <SendAlt size={14} />
-                    {sending ? 'TRANSMITTING...' : 'TRANSMIT'}
+                    {sending ? 'Sending...' : 'Send'}
                   </button>
                 </div>
               )}
             </form>
-          </div>
+          </section>
 
-          {/* Right 1/3: Daily Contracts & Live Server Population */}
-          <div className="lg:col-span-4 space-y-5">
-            {/* Daily Zone Contracts */}
-            <div className="bg-[#101016] border border-white/[0.08] rounded-sm p-4 space-y-3.5">
-              <div className="flex items-center justify-between border-b border-white/[0.06] pb-2.5">
-                <div className="flex items-center gap-2">
-                  <CheckmarkOutline size={16} className="text-[#C084FC]" />
-                  <h2 className="font-space-grotesk text-xs font-bold tracking-wider uppercase text-white">
-                    DAILY ZONE CONTRACTS
-                  </h2>
-                </div>
-                <span className="text-[10px] font-space-grotesk text-[#C084FC]">RESET 00:00 UTC</span>
+          {/* Right 1/3: Daily Contracts + Active Servers */}
+          <div className="lg:col-span-4 space-y-6">
+            <section className="xmb-panel rounded-xl p-5 space-y-4">
+              <div className="flex items-center justify-between pb-3 border-b border-white/[0.08]">
+                <h2 className="text-[14.5px] font-semibold text-white">Daily Contracts</h2>
+                <span className="text-[11.5px] text-white/50 font-mono-tabular">
+                  Resets 00:00 UTC
+                </span>
               </div>
 
-              <div className="space-y-3">
+              <div className="divide-y divide-white/[0.07]">
                 {DAILY_CONTRACTS.map((c) => (
-                  <div
-                    key={c.id}
-                    className="p-3 rounded-sm bg-white/[0.02] border border-white/[0.06] space-y-2"
-                  >
+                  <div key={c.id} className="py-3 first:pt-0 last:pb-0 space-y-1.5">
                     <div className="flex items-center justify-between gap-2">
-                      <span className="font-space-grotesk text-xs font-bold text-white">
-                        {c.title}
-                      </span>
-                      <span className="text-[10px] font-space-grotesk text-[#C084FC] tabular-nums">
+                      <span className="text-[13.5px] font-medium text-white">{c.title}</span>
+                      <span className="text-[12px] font-mono-tabular text-[#e5c876]">
                         {c.progress}%
                       </span>
                     </div>
-                    <p className="text-[11px] text-zinc-400 leading-snug">{c.desc}</p>
-                    <div className="w-full h-1.5 bg-white/[0.06] rounded-full overflow-hidden">
+                    <p className="text-[12px] text-white/60 leading-snug">{c.desc}</p>
+                    <div className="w-full h-1 bg-white/[0.12] rounded-full overflow-hidden">
                       <div
-                        className="h-full bg-[#7303F7]"
+                        className="h-full bg-[#d9b85c] rounded-full"
                         style={{ width: `${c.progress}%` }}
                       />
                     </div>
-                    <div className="text-[10px] font-space-grotesk text-sky-300 tracking-wider">
-                      REWARD: {c.reward}
+                    <div className="text-[11.5px] text-white/55 font-mono-tabular">
+                      Reward: {c.reward}
                     </div>
                   </div>
                 ))}
               </div>
-            </div>
+            </section>
 
-            {/* Live Server Population */}
-            <div className="bg-[#101016] border border-white/[0.08] rounded-sm p-4 space-y-3.5">
-              <div className="flex items-center justify-between border-b border-white/[0.06] pb-2.5">
-                <div className="flex items-center gap-2">
-                  <BareMetalServer size={16} className="text-[#C084FC]" />
-                  <h2 className="font-space-grotesk text-xs font-bold tracking-wider uppercase text-white">
-                    LIVE SERVER POPULATION
-                  </h2>
-                </div>
+            <section className="xmb-panel rounded-xl p-5 space-y-4">
+              <div className="flex items-center justify-between pb-3 border-b border-white/[0.08]">
+                <h2 className="text-[14.5px] font-semibold text-white">Active Servers</h2>
                 <button
                   type="button"
                   onClick={loadServers}
-                  className="text-zinc-400 hover:text-white transition-colors"
-                  title="Refresh servers"
+                  className="text-white/55 hover:text-white transition-colors"
+                  aria-label="Refresh servers"
                 >
                   <Renew size={14} className={loadingServers ? 'animate-spin' : ''} />
                 </button>
               </div>
 
               {loadingServers ? (
-                <div className="text-xs text-zinc-400 font-space-grotesk py-4 text-center">
-                  Querying Master Server...
+                <div className="text-[12.5px] text-white/55 py-3 text-center">
+                  Loading server list...
                 </div>
               ) : servers.length === 0 ? (
-                <div className="text-xs text-zinc-500 font-space-grotesk py-4 text-center">
+                <div className="text-[12.5px] text-white/50 py-3 text-center">
                   No active dedicated servers reported.
                 </div>
               ) : (
-                <div className="space-y-2.5">
+                <div className="divide-y divide-white/[0.07]">
                   {servers.slice(0, 5).map((srv, idx) => {
                     const cur = srv.current_players ?? srv.players ?? 0;
                     const max = srv.max_players ?? srv.maxPlayers ?? 100;
                     const fillPct = Math.min(100, Math.round((cur / Math.max(1, max)) * 100));
                     return (
-                      <div
-                        key={srv.id || `${srv.name}-${idx}`}
-                        className="p-2.5 rounded-sm bg-white/[0.02] border border-white/[0.06] space-y-1.5"
-                      >
+                      <div key={srv.id || `${srv.name}-${idx}`} className="py-2.5 first:pt-0 last:pb-0 space-y-1.5">
                         <div className="flex items-center justify-between gap-2">
-                          <span className="text-xs font-semibold text-white truncate">
+                          <span className="text-[13px] font-medium text-white truncate">
                             {srv.name || `Zone Node #${idx + 1}`}
                           </span>
                           <button
                             type="button"
                             onClick={() => handleSelectServer(srv)}
-                            className="text-[10px] font-space-grotesk font-bold text-[#C084FC] hover:underline shrink-0"
+                            className="text-[12px] font-medium text-[#e5c876] hover:underline shrink-0"
                           >
-                            DEPLOY
+                            Select
                           </button>
                         </div>
-                        <div className="flex items-center justify-between text-[11px] text-zinc-400 font-space-grotesk tabular-nums">
+                        <div className="flex items-center justify-between text-[11.5px] text-white/55 font-mono-tabular">
                           <span>{srv.zone || srv.game_mode || 'Pripyat'}</span>
                           <span>
                             {cur}/{max}
                           </span>
                         </div>
-                        <div className="w-full h-1 bg-white/[0.06] rounded-full overflow-hidden">
+                        <div className="w-full h-1 bg-white/[0.12] rounded-full overflow-hidden">
                           <div
-                            className="h-full bg-[#C084FC]"
+                            className="h-full bg-[#d9b85c] rounded-full"
                             style={{ width: `${fillPct}%` }}
                           />
                         </div>
@@ -512,7 +486,7 @@ export default function CommsPage({
                   })}
                 </div>
               )}
-            </div>
+            </section>
           </div>
         </div>
       </div>
