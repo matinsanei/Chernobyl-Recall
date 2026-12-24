@@ -90,7 +90,9 @@
   "dependencies": {
     "@carbon/icons-react": "^11.93.0",
     "@fontsource/poppins": "^5.3.1",
+    "@paper-design/shaders-react": "0.0.77",
     "framer-motion": "^15.0.2",
+    "motion": "12.42.2",
     "opentype.js": "^2.0.0",
     "react": "^19.3.1",
     "react-dom": "^19.3.1"

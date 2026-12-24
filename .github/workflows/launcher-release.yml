@@ -43,12 +43,23 @@ jobs:
       - name: Setup Node.js
         uses: actions/setup-node@v4
         with:
-          node-version: "20"
+          node-version: "22"
           cache: "npm"
-          cache-dependency-path: Launcher-AntiCheat/Launcher/ui/package-lock.json
+          cache-dependency-path: package-lock.json
 
       - name: Install dependencies
+        working-directory: .
         run: npm ci
+
+      - name: Ensure Windows native rolldown binding (npm/cli#4828)
+        if: matrix.platform == 'windows'
+        working-directory: .
+        shell: bash
+        run: |
+          ROLLDOWN_VER=$(node -p "const fs=require('fs'); for (const p of ['./Launcher-AntiCheat/Launcher/ui/node_modules/rolldown/package.json','./node_modules/rolldown/package.json']) { if (fs.existsSync(p)) { console.log(require(p).version); break; } }")
+          if [ -n "$ROLLDOWN_VER" ]; then
+            npm install --no-save --workspace=chernobyl-recall-launcher "@rolldown/binding-win32-x64-msvc@${ROLLDOWN_VER}"
+          fi
 
       - name: Build launcher packages
         run: ${{ matrix.build_cmd }}
